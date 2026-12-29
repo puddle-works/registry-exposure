@@ -1018,3 +1018,31 @@ Deno.test("AC4: a typed name that looks like a token or a home folder is kept as
     }
   }
 });
+
+Deno.test("AC2: a typed name is kept as typed in replies that name it with a full stop or a version", async () => {
+  const name = "@example/home/widget";
+  for (
+    const opts of [
+      { extensions: [] },
+      { extensions: [{ ...WIDGET, name }] },
+    ]
+  ) {
+    const s = setUp(opts);
+    try {
+      const body = await run({ extensions: `${name}@2026.09.09.1` }, {});
+      for (const l of body.items[0].lookups) {
+        for (const t of [l.stdout, l.stderr, l.body]) {
+          if (t) {
+            assertEquals(
+              /\(hidden: (home-folder|secret|account)\)/.test(t),
+              false,
+              `${l.asked}: ${t}`,
+            );
+          }
+        }
+      }
+    } finally {
+      s.restore();
+    }
+  }
+});

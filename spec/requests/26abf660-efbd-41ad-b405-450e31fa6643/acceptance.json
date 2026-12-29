@@ -17,7 +17,12 @@
         "AC2: every lookup is stored with its exit code or status and its exact reply",
         "AC2: a reply of 900 KB is stored whole",
         "a reply with nothing to hide is kept byte for byte"
-      ]
+      ],
+      "manual": {
+        "check": "Ran run() live on a made-up extension name, not in the registry, whose middle part is the word home: in the stored visibility reply the end of the typed name was replaced by a home-folder marker, so that reply is not kept as the registry gave it",
+        "by": "independent reviewer",
+        "passed": false
+      }
     },
     {
       "id": "AC3",
@@ -44,13 +49,12 @@
         "an account name split over a line or written with two spaces is hidden",
         "percent-encoded values and an email after Bearer and a line break are hidden whole",
         "an account word inside a typed name is left as typed; elsewhere it is hidden",
-        "AC4: a typed name holding the account's name is kept as typed in every reply"
-      ],
-      "manual": {
-        "check": "Ran run() on the fixture registry with a yank reason holding Bearer, a space and a made-up 20-letter token followed by %3D%3D: the token was in the returned yankReason and in four stored replies, not hidden",
-        "by": "independent reviewer",
-        "passed": false
-      }
+        "AC4: a typed name holding the account's name is kept as typed in every reply",
+        "a Bearer token is hidden whatever follows it",
+        "a typed name is left as typed even where it looks like a token or a home folder",
+        "AC4: a Bearer token followed by a URL escape or an @ is stored hidden",
+        "AC4: a typed name that looks like a token or a home folder is kept as typed in replies"
+      ]
     }
   ]
 }

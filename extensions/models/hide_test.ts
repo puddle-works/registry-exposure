@@ -6,7 +6,7 @@
  *
  * @module
  */
-import { assertEquals } from "jsr:@std/assert@1.0.19";
+import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.19";
 import { OTHER_HOME, SAMPLE_HOME } from "./testdata/fixture_registry.ts";
 import { type HideConfig, makeHider } from "./_lib/hide.ts";
 
@@ -414,4 +414,27 @@ Deno.test("a typed name is left as typed even where it looks like a token or a h
     b: "@example/home/widget",
     c: "(hidden: secret) and (hidden: home-folder)/x",
   });
+});
+
+Deno.test("a typed name is left as typed whatever stands after it", () => {
+  const names = [
+    "@example/home/widget",
+    "@swamp_community/widget",
+    "@acme-labs/widget",
+    "@example/home/swamp_community",
+  ];
+  const { hide, hideText } = makeHider({
+    ...CONFIG,
+    accountWords: ["acme"],
+    keepWords: names.flatMap((n) => [n, ...n.slice(1).split("/")]),
+  });
+  const after = ["", ".", "@2026.01.01.1", ",", ":", ")", "/x", " ", "'", "-"];
+  for (const name of names) {
+    for (const a of after) {
+      const text = `Extension ${name}${a} was not found`;
+      assertStringIncludes(hideText(text), `${name}${a}`, text);
+      const out = JSON.parse(hide(JSON.stringify({ d: text })).text).d;
+      assertStringIncludes(out, `${name}${a}`, text);
+    }
+  }
 });
