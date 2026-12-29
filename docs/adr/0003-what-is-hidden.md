@@ -39,8 +39,12 @@ in for any part of a typed name and the record can't show which part is the
 signed-in account. Only a sign-in value known to the run, and an author value,
 are hidden inside one; author fields stay hidden whatever they hold. A value
 made of separately typed words is not a typed name and is still hidden (the
-account name `Sample User` when `@sample/user` was typed), as is a home folder
-whatever letters or signs its name has.
+account name `Sample User` when `@sample/user` was typed). Each whole typed name
+is set aside before the other rules run, so nothing starting inside it is hidden
+whatever follows it (a link, `#readme`, `?tab=files`, `@VERSION`). A home folder
+is hidden whatever letters its name has; the name ends at a slash, space, quote,
+backslash, backtick, bracket or one of `, ; : # ?`, and `/home/$USER` is not a
+home folder. An email is hidden whatever alphabet its domain is written in.
 
 ## Consequences
 

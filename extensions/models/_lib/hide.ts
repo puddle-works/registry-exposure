@@ -15,6 +15,10 @@
  * it holds an account word, the computer's name, or looks like a token or a
  * home folder, so no marker stands in for any part of a typed name; only a
  * sign-in value known to the run, and an author value, are hidden inside one.
+ * Each whole typed name is set aside before the other rules run, so no match
+ * starts inside it whatever follows; a value made of separately typed words
+ * is still hidden. A home folder's name ends at a slash, space, quote,
+ * backslash, backtick, bracket or one of `, ; : # ?`.
  *
  * @module
  */
@@ -153,7 +157,7 @@ export function makeHider(cfg: HideConfig): Hider {
     {
       kind: "home-folder",
       re:
-        /\/Users\/[^\/\s"'\\]+|\/home\/[^\/\s"'\\]+|[A-Za-z]:\\\\?Users\\\\?[^\\\s"']+/g,
+        /\/Users\/(?!\$)[^\/\s"'\\`()\[\]<>,;:#?]+|\/home\/(?!\$)[^\/\s"'\\`()\[\]<>,;:#?]+|[A-Za-z]:\\\\?Users\\\\?[^\\\s"']+/g,
     },
     {
       kind: "secret",
@@ -173,7 +177,7 @@ export function makeHider(cfg: HideConfig): Hider {
     {
       kind: "email",
       re:
-        /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9])/g,
+        /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+(?:@|%40)[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}(?![\p{L}\p{N}])/gu,
     },
     wordRule("account", account),
     wordRule("computer-name", cfg.hostnames),
@@ -187,6 +191,17 @@ export function makeHider(cfg: HideConfig): Hider {
   const keepRe = kept.length === 0
     ? null
     : new RegExp(kept.map(escape).join("|"), "gi");
+  // Each whole typed name (`@collective/name`) is set aside before any rule
+  // but a known sign-in value runs, so no match can start inside one,
+  // whatever stands after it.
+  const whole = literals(cfg.keepWords.filter((w) => w.includes("/")));
+  const wholeRe = whole.length === 0
+    ? null
+    : new RegExp(whole.map(escape).join("|"), "gi");
+  const setAside = (text: string): string =>
+    wholeRe === null
+      ? text
+      : text.replace(wholeRe, (m) => "\u0000".repeat(m.length));
   const typedIn = (text: string): Array<{ start: number; end: number }> =>
     keepRe === null ? [] : [...text.matchAll(keepRe)].map((m) => ({
       start: m.index!,
@@ -196,9 +211,10 @@ export function makeHider(cfg: HideConfig): Hider {
   /** Matches of every rule in one piece of text, the first rule winning. */
   const spans = (text: string, list: Rule[] = rules): Span[] => {
     const all: Array<Span & { rank: number; always: boolean }> = [];
+    const aside = setAside(text);
     list.forEach((rule, rank) => {
       rule.re.lastIndex = 0;
-      for (const m of text.matchAll(rule.re)) {
+      for (const m of (rule.always ? text : aside).matchAll(rule.re)) {
         let start = m.index!;
         let part = m[0];
         if (rule.group) {
@@ -219,7 +235,7 @@ export function makeHider(cfg: HideConfig): Hider {
     const typed = typedIn(text);
     // A match is dropped where it starts inside one typed name and stays in
     // it, or runs past its end only by signs, or by @ and a version.
-    const spill = /^(?:@[0-9][0-9.]*)?[^\p{L}\p{N}]*$/u;
+    const spill = /^(?:(?:@|%40)[0-9][0-9.]*)?[^\p{L}\p{N}]*$/u;
     return keepFirst(
       all.filter((s) =>
         s.always ||

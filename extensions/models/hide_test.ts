@@ -492,3 +492,65 @@ Deno.test("a value made of separately typed words is still hidden", () => {
   }
   assertEquals(hideText("See @sample/user now"), "See @sample/user now");
 });
+
+Deno.test("a whole typed name is set aside, whatever signs and letters follow it", () => {
+  const name = "@example/home/widget";
+  const { hide, hideText } = makeHider({
+    ...CONFIG,
+    keepWords: ["example", "home", "widget", name],
+  });
+  const after = [
+    "](https://example.com/x) instead",
+    "#readme",
+    "?tab=files",
+    ":run",
+    "%402026.01.01.1",
+    ",@other/x",
+    ";next",
+    "`",
+    ">more",
+    "@2026.01.01.1/x",
+  ];
+  for (const a of after) {
+    const text = `see [${name}${a}`;
+    assertEquals(hideText(text), text);
+    assertEquals(
+      hide(JSON.stringify({ d: text })).text,
+      JSON.stringify({ d: text }),
+    );
+  }
+  const after2 = `see ${name}${["", "home", "bob"].join("/")}/x`;
+  assertEquals(hideText(after2), `see ${name}(hidden: home-folder)/x`);
+});
+
+Deno.test("a home folder's name ends at brackets, backticks and other signs", () => {
+  const { hideText } = makeHider(CONFIG);
+  const home = ["", "home", "node"].join("/");
+  for (const sign of ["`", ")", "]", ">", ",", ";", ":", "#", "?"]) {
+    assertEquals(
+      hideText(`run ${home}${sign}x`),
+      `run (hidden: home-folder)${sign}x`,
+    );
+  }
+  for (
+    const kept of [
+      ["", "home", "$USER"].join("/"),
+      `https://e.example${["", "home", ""].join("/")}?a=1`,
+    ]
+  ) {
+    assertEquals(hideText(`see ${kept} now`), `see ${kept} now`);
+  }
+});
+
+Deno.test("an email whose domain has letters of any alphabet is hidden", () => {
+  const { hide, hideText } = makeHider(CONFIG);
+  for (
+    const mail of ["ann@bücher.example", "ann@例え.example", "zoë@exämple.de"]
+  ) {
+    assertEquals(hideText(`Mail ${mail} now`), "Mail (hidden: email) now");
+    assertEquals(
+      JSON.parse(hide(JSON.stringify({ d: `Mail ${mail} now` })).text).d,
+      "Mail (hidden: email) now",
+    );
+  }
+});

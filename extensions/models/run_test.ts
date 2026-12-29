@@ -1091,3 +1091,42 @@ Deno.test("AC4: a home folder with any letters, and an account name made of type
     s.restore();
   }
 });
+
+Deno.test("AC2: a typed name in a link or an address is kept as typed in replies", async () => {
+  const name = "@example/home/widget";
+  const reasons = [
+    `see [${name}](https://example.com/x) instead`,
+    `https://swamp-club.com/extensions/${name}#readme`,
+    `${name}?tab=files`,
+  ];
+  const s = setUp({
+    extensions: [{
+      name,
+      versions: [
+        ...reasons.map((r, i) => ({
+          version: `2026.01.0${i + 1}.1`,
+          yankReason: r,
+        })),
+        { version: "2026.01.09.1" },
+      ],
+    }],
+  });
+  try {
+    const body = await run({ extensions: name }, {});
+    const got = body.items[0].versions.map((v) => v.yankReason).filter(Boolean);
+    assertEquals(got.sort(), [...reasons].sort());
+    for (const l of body.items[0].lookups) {
+      for (const t of [l.stdout, l.stderr, l.body]) {
+        if (t) {
+          assertEquals(
+            /\(hidden: (home-folder|secret|account)\)/.test(t),
+            false,
+            `${l.asked}: ${t}`,
+          );
+        }
+      }
+    }
+  } finally {
+    s.restore();
+  }
+});

@@ -21,9 +21,9 @@
         "a typed name is left as typed whatever stands after it"
       ],
       "manual": {
-        "check": "Ran run() live on a made-up extension name, not in the registry, whose middle part is the word home: every lookup was stored with its exit code or status, and the info, visibility and pull replies kept the typed name whole, with nothing hidden in them",
+        "check": "Ran run() on the fixture registry with a made-up typed name whose middle part is the word home, and yank reasons that name it in a Markdown link and in a web address ending in a # part: in yankReason and in three stored replies per version, the end of the typed name and the text after it were replaced by a home-folder marker. The previous commit kept all of it. Live, on a made-up name not in the registry, all 9 lookups were stored with exit code or status and nothing was hidden",
         "by": "independent reviewer",
-        "passed": true
+        "passed": false
       }
     },
     {
@@ -55,12 +55,15 @@
         "a Bearer token is hidden whatever follows it",
         "a typed name is left as typed even where it looks like a token or a home folder",
         "AC4: a Bearer token followed by a URL escape or an @ is stored hidden",
-        "AC4: a typed name that looks like a token or a home folder is kept as typed in replies"
+        "AC4: a typed name that looks like a token or a home folder is kept as typed in replies",
+        "a home folder is hidden whole whatever letters or signs its name has",
+        "a value made of separately typed words is still hidden",
+        "AC4: a home folder with any letters, and an account name made of typed words, are stored hidden"
       ],
       "manual": {
-        "check": "Ran run() on the fixture registry with made-up yank reasons: a home folder whose user name starts with an accented letter, the domain of a home folder named user@domain, and an account display name made of the typed collective and name part were each in the returned yankReason and in four stored replies, not hidden",
+        "check": "Ran run() on the fixture registry with a made-up yank reason holding a home folder named user@domain and the account display name: both were hidden whole in yankReason and in the stored replies",
         "by": "independent reviewer",
-        "passed": false
+        "passed": true
       }
     }
   ]
