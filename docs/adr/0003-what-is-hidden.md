@@ -37,7 +37,10 @@ included, even when it is or holds an account word or this computer's name
 folder (`@swamp_community/widget`, `@example/home/widget`), so no marker stands
 in for any part of a typed name and the record can't show which part is the
 signed-in account. Only a sign-in value known to the run, and an author value,
-are hidden inside one; author fields stay hidden whatever they hold.
+are hidden inside one; author fields stay hidden whatever they hold. A value
+made of separately typed words is not a typed name and is still hidden (the
+account name `Sample User` when `@sample/user` was typed), as is a home folder
+whatever letters or signs its name has.
 
 ## Consequences
 

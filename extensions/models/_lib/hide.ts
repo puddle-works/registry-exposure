@@ -153,7 +153,7 @@ export function makeHider(cfg: HideConfig): Hider {
     {
       kind: "home-folder",
       re:
-        /\/Users\/[A-Za-z0-9._-]+|\/home\/[A-Za-z0-9._-]+|[A-Za-z]:\\\\?Users\\\\?[^\\\s"']+/g,
+        /\/Users\/[^\/\s"'\\]+|\/home\/[^\/\s"'\\]+|[A-Za-z]:\\\\?Users\\\\?[^\\\s"']+/g,
     },
     {
       kind: "secret",
@@ -217,19 +217,16 @@ export function makeHider(cfg: HideConfig): Hider {
     });
     all.sort((a, b) => a.rank - b.rank || a.start - b.start);
     const typed = typedIn(text);
-    const inTyped = (i: number) => typed.some((t) => t.start <= i && i < t.end);
-    // A match is dropped where it stands in a typed name, unless it reaches
-    // past it into letters or digits of its own.
-    const ownPart = (s: Span) => {
-      let own = "";
-      for (let i = s.start; i < s.end; i++) if (!inTyped(i)) own += text[i];
-      return own;
-    };
+    // A match is dropped where it starts inside one typed name and stays in
+    // it, or runs past its end only by signs, or by @ and a version.
+    const spill = /^(?:@[0-9][0-9.]*)?[^\p{L}\p{N}]*$/u;
     return keepFirst(
       all.filter((s) =>
         s.always ||
-        !typed.some((t) => s.start < t.end && t.start < s.end) ||
-        /[A-Za-z0-9]/.test(ownPart(s))
+        !typed.some((t) =>
+          t.start <= s.start && s.start < t.end &&
+          spill.test(text.slice(t.end, s.end))
+        )
       ).map(({ start, end, kind }) => ({ start, end, kind })),
     );
   };

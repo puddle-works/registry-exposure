@@ -438,3 +438,57 @@ Deno.test("a typed name is left as typed whatever stands after it", () => {
     }
   }
 });
+
+Deno.test("a home folder is hidden whole whatever letters or signs its name has", () => {
+  const { hide, hideText } = makeHider(CONFIG);
+  const users = [
+    "éric",
+    "zoë",
+    "李雷",
+    "%61nn",
+    "a$b",
+    "ab%cd",
+    "ann@corp.example.com",
+  ];
+  for (const base of ["Users", "home"]) {
+    for (const user of users) {
+      const text = `See ${["", base, user].join("/")}/dev here`;
+      for (
+        const out of [
+          hideText(text),
+          JSON.parse(hide(JSON.stringify({ d: text })).text).d,
+        ]
+      ) {
+        assertEquals(out.includes(user), false, `${text} -> ${out}`);
+        assertEquals(out.includes("corp.example"), false, `${text} -> ${out}`);
+        assertEquals(out.endsWith("/dev here"), true, `${text} -> ${out}`);
+      }
+    }
+  }
+});
+
+Deno.test("a value made of separately typed words is still hidden", () => {
+  const { hide, hideText } = makeHider({
+    ...CONFIG,
+    accountWords: ["Sample User", "sample-user"],
+    keepWords: ["@sample/user", "sample", "user"],
+  });
+  const values = [
+    "Sample User",
+    "sample-user",
+    "sample.user@sample.example",
+    ["", "home", "sample"].join("/"),
+  ];
+  for (const v of values) {
+    const text = `Ask ${v} now`;
+    for (
+      const out of [
+        hideText(text),
+        JSON.parse(hide(JSON.stringify({ d: text })).text).d,
+      ]
+    ) {
+      assertEquals(out.includes(v), false, `${text} -> ${out}`);
+    }
+  }
+  assertEquals(hideText("See @sample/user now"), "See @sample/user now");
+});

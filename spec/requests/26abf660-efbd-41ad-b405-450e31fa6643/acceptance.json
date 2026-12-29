@@ -16,12 +16,14 @@
       "tests": [
         "AC2: every lookup is stored with its exit code or status and its exact reply",
         "AC2: a reply of 900 KB is stored whole",
-        "a reply with nothing to hide is kept byte for byte"
+        "a reply with nothing to hide is kept byte for byte",
+        "AC2: a typed name is kept as typed in replies that name it with a full stop or a version",
+        "a typed name is left as typed whatever stands after it"
       ],
       "manual": {
-        "check": "Ran run() live on a made-up extension name, not in the registry, whose middle part is the word home: in the stored visibility reply the end of the typed name was replaced by a home-folder marker, so that reply is not kept as the registry gave it",
+        "check": "Ran run() live on a made-up extension name, not in the registry, whose middle part is the word home: every lookup was stored with its exit code or status, and the info, visibility and pull replies kept the typed name whole, with nothing hidden in them",
         "by": "independent reviewer",
-        "passed": false
+        "passed": true
       }
     },
     {
@@ -54,7 +56,12 @@
         "a typed name is left as typed even where it looks like a token or a home folder",
         "AC4: a Bearer token followed by a URL escape or an @ is stored hidden",
         "AC4: a typed name that looks like a token or a home folder is kept as typed in replies"
-      ]
+      ],
+      "manual": {
+        "check": "Ran run() on the fixture registry with made-up yank reasons: a home folder whose user name starts with an accented letter, the domain of a home folder named user@domain, and an account display name made of the typed collective and name part were each in the returned yankReason and in four stored replies, not hidden",
+        "by": "independent reviewer",
+        "passed": false
+      }
     }
   ]
 }

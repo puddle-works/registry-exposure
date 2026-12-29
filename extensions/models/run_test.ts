@@ -1046,3 +1046,48 @@ Deno.test("AC2: a typed name is kept as typed in replies that name it with a ful
     }
   }
 });
+
+Deno.test("AC4: a home folder with any letters, and an account name made of typed words, are stored hidden", async () => {
+  const homes = ["éric", "ann@corp.example.com", "%61nn"].map((u) =>
+    ["", "home", u].join("/")
+  );
+  const reasons = [
+    ...homes.map((h) => `Built in ${h}/dev`),
+    `Yanked by ${ACCOUNT.name}`,
+    `Yanked by ${ACCOUNT.username}`,
+  ];
+  const s = setUp({
+    extensions: [{
+      name: "@sample/user",
+      versions: [
+        ...reasons.map((r, i) => ({
+          version: `2026.01.0${i + 1}.1`,
+          yankReason: r,
+        })),
+        { version: "2026.01.09.1" },
+      ],
+    }],
+  });
+  try {
+    const body = await run({ extensions: "@sample/user" }, {});
+    const stored = JSON.stringify(body);
+    for (
+      const leak of [
+        "éric",
+        "corp.example.com",
+        "%61nn",
+        ACCOUNT.name,
+        ACCOUNT.username,
+      ]
+    ) {
+      assertEquals(stored.includes(leak), false, leak);
+    }
+    assertEquals(
+      body.items[0].versions.filter((v) => v.yanked === "yes").length,
+      reasons.length,
+    );
+    assertEquals(body.items[0].name, "@sample/user");
+  } finally {
+    s.restore();
+  }
+});
