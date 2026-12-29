@@ -943,3 +943,30 @@ Deno.test("AC4: a token after Bearer and a line break, and an email before a hyp
     s.restore();
   }
 });
+
+Deno.test("AC4: a typed name holding the account's name is kept as typed in every reply", async () => {
+  for (
+    const name of [
+      "@acme-labs/widget",
+      "@acme_labs/widget",
+      "@example/acme-tools",
+    ]
+  ) {
+    const s = setUp({
+      account: { ...ACCOUNT, username: "acme" },
+      extensions: [{ ...WIDGET, name }],
+    });
+    try {
+      const body = await run({ extensions: `${name}@2026.01.03.1` }, {});
+      const stored = JSON.stringify(body);
+      assertEquals(
+        /\(hidden: account\)[-_]|[-_]\(hidden: account\)/.test(stored),
+        false,
+        name,
+      );
+      assertStringIncludes(body.items[0].lookups[1].stdout ?? "", name);
+    } finally {
+      s.restore();
+    }
+  }
+});

@@ -30,11 +30,12 @@ is found and the stored JSON stays valid; anywhere else a backslash, `_` or `-`
 ends a word as a space does.
 
 The person's own input is kept as typed: `args.extensions`, each extension's
-name, the names in `asked`, the summary and log lines. An account word that is
-also a collective or name part the person typed is left as typed everywhere,
-replies included, so no `account` marker stands in for a typed name and the
-record can't show which name is the signed-in account. Author fields stay hidden
-whatever they hold.
+name, the names in `asked`, the summary and log lines. A collective or name part
+the person typed is left as typed wherever it stands, replies included, even
+when it is or holds an account word or this computer's name (`acme` inside a
+typed `@acme-labs/widget`), so no marker stands in for any part of a typed name
+and the record can't show which part is the signed-in account. Author fields
+stay hidden whatever they hold.
 
 ## Consequences
 

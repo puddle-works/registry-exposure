@@ -10,9 +10,10 @@
  * itself, where a backslash ends a word like any other sign. An author value
  * (`"username"` or `"displayName"`) is hidden whole, first. Where two rules
  * overlap, the rule listed first wins. A value or word shorter than three
- * characters is never hidden, so a HOME of `/` hides nothing. An account word
- * the person typed as a collective or a name part is left as typed, so no
- * marker stands in for a typed name.
+ * characters is never hidden, so a HOME of `/` hides nothing. A collective or
+ * name part the person typed is left as typed wherever it stands, even when it
+ * holds an account word or the computer's name, so no marker stands in for any
+ * part of a typed name.
  *
  * @module
  */
@@ -72,10 +73,10 @@ const MIN = 3;
 /**
  * The start of a word: not after a letter or digit (so `_` and `-` end a word
  * too). In text that could not be decoded, also just after an escape such as
- * `\n` or `\u0001`, which is not part of the word.
+ * `\n` or `\u0001`, which is not part of the word, and after a URL escape such as `%40`.
  */
 const START = String
-  .raw`(?:(?<![A-Za-z0-9])|(?<=\\[nrtbf])|(?<=\\u[0-9A-Fa-f]{4}))`;
+  .raw`(?:(?<![A-Za-z0-9])|(?<=\\[nrtbf])|(?<=\\u[0-9A-Fa-f]{4})|(?<=%[0-9A-Fa-f]{2}))`;
 /** The end of a word: no letter or digit next. */
 const END = "(?![A-Za-z0-9])";
 
@@ -149,7 +150,7 @@ export function makeHider(cfg: HideConfig): Hider {
       re: new RegExp(
         START +
           String
-            .raw`(?:Bearer\s+[A-Za-z0-9._~+\/=-]{8,}|swamp_[A-Za-z0-9_]{8,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})`,
+            .raw`(?:Bearer\s+[A-Za-z0-9._~+\/=-]{8,}(?![@%A-Za-z0-9._~+\/=-])|swamp_[A-Za-z0-9_]{8,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})`,
         "g",
       ),
     },
@@ -162,11 +163,24 @@ export function makeHider(cfg: HideConfig): Hider {
     {
       kind: "email",
       re:
-        /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9])/g,
+        /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9])/g,
     },
     wordRule("account", account),
     wordRule("computer-name", cfg.hostnames),
   ].filter((r): r is Rule => r !== null);
+
+  // Where the person's own typed words stand, kept as typed: an account or
+  // computer name inside one is not hidden there, so the record never shows
+  // which part of a typed name is the account's.
+  const kept = literals(cfg.keepWords);
+  const keepRe = kept.length === 0
+    ? null
+    : new RegExp(kept.map(escape).join("|"), "gi");
+  const typedIn = (text: string): Array<{ start: number; end: number }> =>
+    keepRe === null ? [] : [...text.matchAll(keepRe)].map((m) => ({
+      start: m.index!,
+      end: m.index! + m[0].length,
+    }));
 
   /** Matches of every rule in one piece of text, the first rule winning. */
   const spans = (text: string, list: Rule[] = rules): Span[] => {
@@ -185,7 +199,13 @@ export function makeHider(cfg: HideConfig): Hider {
       }
     });
     all.sort((a, b) => a.rank - b.rank || a.start - b.start);
-    return keepFirst(all);
+    const typed = typedIn(text);
+    return keepFirst(
+      all.filter((s) =>
+        !((s.kind === "account" || s.kind === "computer-name") &&
+          typed.some((t) => t.start <= s.start && s.end <= t.end))
+      ),
+    );
   };
 
   /** Matches in a reply, each quoted JSON string read decoded. */

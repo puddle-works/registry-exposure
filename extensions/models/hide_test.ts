@@ -316,3 +316,50 @@ Deno.test("an account name split over a line or written with two spaces is hidde
     assertEquals(/Sample\s+User/i.test(JSON.parse(out.text).d), false, text);
   }
 });
+
+Deno.test("an account word inside a typed name is left as typed; elsewhere it is hidden", () => {
+  const { hide, hideText } = makeHider({
+    ...CONFIG,
+    accountWords: ["acme"],
+    hostnames: ["widget-mac"],
+    keepWords: ["acme-labs", "acme_labs", "acme-tools", "widget-mac-tools"],
+  });
+  const raw = JSON.stringify({
+    a: "@acme-labs/widget",
+    b: "@ACME_LABS/widget",
+    c: "@example/acme-tools",
+    d: "@example/widget-mac-tools",
+    e: "by acme on widget-mac",
+  });
+  assertEquals(JSON.parse(hide(raw).text), {
+    a: "@acme-labs/widget",
+    b: "@ACME_LABS/widget",
+    c: "@example/acme-tools",
+    d: "@example/widget-mac-tools",
+    e: "by (hidden: account) on (hidden: computer-name)",
+  });
+  assertEquals(
+    hideText("see @acme-labs/widget, by acme"),
+    "see @acme-labs/widget, by (hidden: account)",
+  );
+});
+
+Deno.test("percent-encoded values and an email after Bearer and a line break are hidden whole", () => {
+  const { hide, hideText } = makeHider(CONFIG);
+  for (
+    const text of [
+      "mail other%40example.org now",
+      "https://x.example/u/%40sample-user/y",
+      "Bearer\nother.person@example.org",
+    ]
+  ) {
+    const plain = hideText(text);
+    for (const leak of ["other", "example.org", "sample-user"]) {
+      assertEquals(plain.includes(leak), false, `${text}: ${plain}`);
+    }
+    const out = JSON.parse(hide(JSON.stringify({ d: text })).text).d;
+    for (const leak of ["other", "example.org", "sample-user"]) {
+      assertEquals(out.includes(leak), false, `${text}: ${out}`);
+    }
+  }
+});

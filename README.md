@@ -108,7 +108,7 @@ anything shaped like a token), `signature` (a signed link's signature), `email`,
 `account` (the signed-in account's own names), `author` (every author username
 and display name), `home-folder`, `temporary-folder` and `computer-name`. Names
 you typed in `extensions` are kept as you typed them, in the replies too, even
-when one is also the signed-in account's name. If swamp can't say who it is
+when one is or holds the signed-in account's name. If swamp can't say who it is
 signed in as, the signed-in half doesn't run, and the account's names can't be
 hidden in the signed-out replies (every other kind still is).
 

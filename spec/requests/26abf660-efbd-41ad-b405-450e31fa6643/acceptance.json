@@ -33,15 +33,18 @@
         "AC4: values after a JSON-escaped line break are hidden in stored replies",
         "AC4: a yank reason with a backslash before a value to hide is stored hidden",
         "AC4: an email just after a \\u escape is hidden in stored replies",
+        "AC4: a token after Bearer and a line break, and an email before a hyphen, are stored hidden",
         "each kind is hidden and listed with its line",
         "other token shapes are secrets",
         "a value after a JSON-escaped line break or tab is still hidden, and the JSON stays valid",
         "plain text: a value after a real backslash is hidden",
         "a reply: a value is hidden whatever JSON escape comes before it, and the JSON stays valid",
-        "every value is hidden in every place it can stand, in a reply and in plain text"
+        "every value is hidden in every place it can stand, in a reply and in plain text",
+        "a token on the line after Bearer is hidden, in a reply and in plain text",
+        "an account name split over a line or written with two spaces is hidden"
       ],
       "manual": {
-        "check": "Ran run() on the fixture registry with a yank reason holding Bearer, a line break and a made-up ghp_ token, and another holding a made-up email followed by a hyphen: each value was in the returned yankReason and in four stored replies, not hidden",
+        "check": "Ran run() on the fixture registry with the made-up account name acme and the input @acme-labs/widget (then @acme_labs/widget and @example/acme-tools): six stored replies each time held (hidden: account) in place of acme inside the typed name, while the item name and asked kept the typed name, so the record shows the account name",
         "by": "independent reviewer",
         "passed": false
       }
