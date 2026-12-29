@@ -41,10 +41,16 @@ are hidden inside one; author fields stay hidden whatever they hold. A value
 made of separately typed words is not a typed name and is still hidden (the
 account name `Sample User` when `@sample/user` was typed). Each whole typed name
 is set aside before the other rules run, so nothing starting inside it is hidden
-whatever follows it (a link, `#readme`, `?tab=files`, `@VERSION`). A home folder
-is hidden whatever letters its name has; the name ends at a slash, space, quote,
-backslash, backtick, bracket or one of `, ; : # ?`, and `/home/$USER` is not a
-home folder. An email is hidden whatever alphabet its domain is written in.
+whatever sign follows it (a link, `#readme`, `?tab=files`, `@VERSION`). It is
+set aside only where it ends: as the start of a longer name
+(`@example/sample-user-tools` when `@example/sample` was typed) or of an address
+it is not, so an account word, a computer name or an email in the rest is still
+hidden, as is an account name that starts inside it and runs on past it. A home
+folder is hidden whatever letters its name has; the name ends at a slash, space,
+quote, backslash, backtick, bracket or one of `, ; : # ?`, and `/home/$USER` is
+not a home folder. An email is hidden whatever alphabet it is written in,
+accents included; text in a script written without spaces that touches an
+address is hidden with it.
 
 ## Consequences
 

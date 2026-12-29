@@ -545,12 +545,48 @@ Deno.test("a home folder's name ends at brackets, backticks and other signs", ()
 Deno.test("an email whose domain has letters of any alphabet is hidden", () => {
   const { hide, hideText } = makeHider(CONFIG);
   for (
-    const mail of ["ann@bücher.example", "ann@例え.example", "zoë@exämple.de"]
+    const mail of [
+      "ann@bücher.example",
+      "ann@例え.example",
+      "zoë@exämple.de",
+      "ann@exa\u0301mple.de",
+      "ann@उदाहरण.भारत",
+    ]
   ) {
     assertEquals(hideText(`Mail ${mail} now`), "Mail (hidden: email) now");
     assertEquals(
       JSON.parse(hide(JSON.stringify({ d: `Mail ${mail} now` })).text).d,
       "Mail (hidden: email) now",
     );
+  }
+});
+
+Deno.test("a typed name is set aside only where it ends, not as the start of a longer name", () => {
+  const { hide, hideText } = makeHider({
+    ...CONFIG,
+    accountWords: ["sample-user", "Sample User"],
+    hostnames: ["sample-mac"],
+    keepWords: ["example", "sample", "ann", "@example/sample", "@example/ann"],
+  });
+  const cases: Array<[string, string]> = [
+    ["see @example/sample-user-tools now", "sample-user"],
+    ["Moved to @example/sample-user", "sample-user"],
+    ["Built on @example/sample-mac", "sample-mac"],
+    ["Mail @example/ann@corp.example now", "ann@corp.example"],
+    ["by @example/Sample User now", "Sample User"],
+  ];
+  for (const [text, leak] of cases) {
+    for (
+      const out of [
+        hideText(text),
+        JSON.parse(hide(JSON.stringify({ d: text })).text).d,
+      ]
+    ) {
+      assertEquals(out.includes(leak), false, `${text} -> ${out}`);
+    }
+  }
+  for (const a of ["", ".", "@2026.01.01.1", "/", " now", "#readme"]) {
+    const text = `see @example/sample${a}`;
+    assertEquals(hideText(text), text);
   }
 });

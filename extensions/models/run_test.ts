@@ -1130,3 +1130,35 @@ Deno.test("AC2: a typed name in a link or an address is kept as typed in replies
     s.restore();
   }
 });
+
+Deno.test("AC4: a typed name that starts a longer name hides the account and host in the rest", async () => {
+  const s = setUp({
+    extensions: [
+      {
+        name: "@example/sample",
+        versions: [
+          {
+            version: "2026.01.01.1",
+            yankReason: `Moved to @example/${ACCOUNT.username}`,
+          },
+          { version: "2026.01.09.1" },
+        ],
+      },
+      {
+        name: `@example/${ACCOUNT.username}-tools`,
+        versions: [{ version: "2026.01.09.1" }],
+      },
+      { name: "@example/sample-mac", versions: [{ version: "2026.01.09.1" }] },
+    ],
+  });
+  try {
+    const body = await run({ extensions: "@example/sample" }, {});
+    const stored = JSON.stringify(body);
+    for (const leak of [ACCOUNT.username, "sample-mac"]) {
+      assertEquals(stored.includes(leak), false, leak);
+    }
+    assertEquals(body.items[0].name, "@example/sample");
+  } finally {
+    s.restore();
+  }
+});

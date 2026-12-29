@@ -18,12 +18,14 @@
         "AC2: a reply of 900 KB is stored whole",
         "a reply with nothing to hide is kept byte for byte",
         "AC2: a typed name is kept as typed in replies that name it with a full stop or a version",
-        "a typed name is left as typed whatever stands after it"
+        "a typed name is left as typed whatever stands after it",
+        "AC2: a typed name in a link or an address is kept as typed in replies",
+        "a whole typed name is set aside, whatever signs and letters follow it"
       ],
       "manual": {
-        "check": "Ran run() on the fixture registry with a made-up typed name whose middle part is the word home, and yank reasons that name it in a Markdown link and in a web address ending in a # part: in yankReason and in three stored replies per version, the end of the typed name and the text after it were replaced by a home-folder marker. The previous commit kept all of it. Live, on a made-up name not in the registry, all 9 lookups were stored with exit code or status and nothing was hidden",
+        "check": "Ran run() on the fixture registry with a made-up typed name whose middle part is the word home and a yank reason naming it in a Markdown link: yankReason and four stored replies kept the typed name and the link after it",
         "by": "independent reviewer",
-        "passed": false
+        "passed": true
       }
     },
     {
@@ -58,12 +60,14 @@
         "AC4: a typed name that looks like a token or a home folder is kept as typed in replies",
         "a home folder is hidden whole whatever letters or signs its name has",
         "a value made of separately typed words is still hidden",
-        "AC4: a home folder with any letters, and an account name made of typed words, are stored hidden"
+        "AC4: a home folder with any letters, and an account name made of typed words, are stored hidden",
+        "a home folder's name ends at brackets, backticks and other signs",
+        "an email whose domain has letters of any alphabet is hidden"
       ],
       "manual": {
-        "check": "Ran run() on the fixture registry with a made-up yank reason holding a home folder named user@domain and the account display name: both were hidden whole in yankReason and in the stored replies",
+        "check": "Ran run() on the fixture registry with a made-up typed name that is the start of a longer extension name holding the account's username: the username was readable in both stored search replies and, from a yank reason, in yankReason and four stored replies. The computer's name was readable the same way in both search replies. The previous commit hid all of these",
         "by": "independent reviewer",
-        "passed": true
+        "passed": false
       }
     }
   ]

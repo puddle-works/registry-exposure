@@ -16,7 +16,8 @@
  * home folder, so no marker stands in for any part of a typed name; only a
  * sign-in value known to the run, and an author value, are hidden inside one.
  * Each whole typed name is set aside before the other rules run, so no match
- * starts inside it whatever follows; a value made of separately typed words
+ * starts inside it whatever sign follows, unless it is only the start of a
+ * longer name or an address; a value made of separately typed words
  * is still hidden. A home folder's name ends at a slash, space, quote,
  * backslash, backtick, bracket or one of `, ; : # ?`.
  *
@@ -177,7 +178,7 @@ export function makeHider(cfg: HideConfig): Hider {
     {
       kind: "email",
       re:
-        /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+(?:@|%40)[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}(?![\p{L}\p{N}])/gu,
+        /(?<![\p{L}\p{M}\p{N}._%+-])[\p{L}\p{M}\p{N}._%+-]+(?:@|%40)[\p{L}\p{M}\p{N}-]+(?:\.[\p{L}\p{M}\p{N}-]+)*\.\p{L}[\p{L}\p{M}]+(?![\p{L}\p{M}\p{N}])/gu,
     },
     wordRule("account", account),
     wordRule("computer-name", cfg.hostnames),
@@ -193,11 +194,16 @@ export function makeHider(cfg: HideConfig): Hider {
     : new RegExp(kept.map(escape).join("|"), "gi");
   // Each whole typed name (`@collective/name`) is set aside before any rule
   // but a known sign-in value runs, so no match can start inside one,
-  // whatever stands after it.
+  // whatever sign stands after it. It is set aside only where it ends: not
+  // where a letter, digit, _ or -, a dot or slash and a letter or digit, or
+  // an @ without a version follow, which make it part of a longer name or
+  // an address.
   const whole = literals(cfg.keepWords.filter((w) => w.includes("/")));
-  const wholeRe = whole.length === 0
-    ? null
-    : new RegExp(whole.map(escape).join("|"), "gi");
+  const wholeRe = whole.length === 0 ? null : new RegExp(
+    `(?:${whole.map(escape).join("|")})${String
+      .raw`(?![\p{L}\p{M}\p{N}_-]|[./][\p{L}\p{M}\p{N}]|(?:@|%40)(?![0-9]))`}`,
+    "giu",
+  );
   const setAside = (text: string): string =>
     wholeRe === null
       ? text
@@ -212,19 +218,42 @@ export function makeHider(cfg: HideConfig): Hider {
   const spans = (text: string, list: Rule[] = rules): Span[] => {
     const all: Array<Span & { rank: number; always: boolean }> = [];
     const aside = setAside(text);
+    const names = wholeRe === null ? [] : [...text.matchAll(wholeRe)].map(
+      (m) => ({ start: m.index!, end: m.index! + m[0].length }),
+    );
+    // A match in the text itself that starts inside a set-aside name still
+    // counts where it runs on past it into letters or digits of its own, as
+    // an account name whose first word is the typed name's last part.
+    const runsOn = (start: number, end: number) =>
+      names.some((n) =>
+        n.start <= start && start < n.end && end > n.end &&
+        /[\p{L}\p{N}]/u.test(text.slice(n.end, end))
+      );
     list.forEach((rule, rank) => {
-      rule.re.lastIndex = 0;
-      for (const m of (rule.always ? text : aside).matchAll(rule.re)) {
-        let start = m.index!;
-        let part = m[0];
-        if (rule.group) {
-          for (let g = 1; g < rule.group; g++) start += (m[g] ?? "").length;
-          part = m[rule.group] ?? "";
+      const found = (src: string, keep: (a: number, b: number) => boolean) => {
+        rule.re.lastIndex = 0;
+        const out: Array<[number, number]> = [];
+        for (const m of src.matchAll(rule.re)) {
+          let start = m.index!;
+          let part = m[0];
+          if (rule.group) {
+            for (let g = 1; g < rule.group; g++) start += (m[g] ?? "").length;
+            part = m[rule.group] ?? "";
+          }
+          if (part.length > 0 && keep(start, start + part.length)) {
+            out.push([start, start + part.length]);
+          }
         }
-        if (part.length === 0) continue;
+        return out;
+      };
+      const hits = rule.always ? found(text, () => true) : [
+        ...found(aside, () => true),
+        ...(names.length === 0 ? [] : found(text, runsOn)),
+      ];
+      for (const [start, end] of hits) {
         all.push({
           start,
-          end: start + part.length,
+          end,
           kind: rule.kind,
           rank,
           always: rule.always === true,
