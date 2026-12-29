@@ -10,10 +10,11 @@
  * itself, where a backslash ends a word like any other sign. An author value
  * (`"username"` or `"displayName"`) is hidden whole, first. Where two rules
  * overlap, the rule listed first wins. A value or word shorter than three
- * characters is never hidden, so a HOME of `/` hides nothing. A collective or
- * name part the person typed is left as typed wherever it stands, even when it
- * holds an account word or the computer's name, so no marker stands in for any
- * part of a typed name.
+ * characters is never hidden, so a HOME of `/` hides nothing. A name, collective
+ * or name part the person typed is left as typed wherever it stands, even when
+ * it holds an account word, the computer's name, or looks like a token or a
+ * home folder, so no marker stands in for any part of a typed name; only a
+ * sign-in value known to the run, and an author value, are hidden inside one.
  *
  * @module
  */
@@ -100,6 +101,11 @@ interface Rule {
   kind: HideKind;
   re: RegExp;
   group?: number;
+  /**
+   * Hidden even inside a typed name: a sign-in value known to this run, and
+   * author values, which are all hidden and so say nothing of the account.
+   */
+  always?: boolean;
 }
 
 function wordRule(kind: HideKind, words: string[], flags = "gi"): Rule | null {
@@ -119,7 +125,11 @@ function wordRule(kind: HideKind, words: string[], flags = "gi"): Rule | null {
 function literalRule(kind: HideKind, values: string[]): Rule | null {
   const vs = literals(values);
   if (vs.length === 0) return null;
-  return { kind, re: new RegExp(vs.map(escape).join("|"), "g") };
+  return {
+    kind,
+    re: new RegExp(vs.map(escape).join("|"), "g"),
+    always: kind === "secret",
+  };
 }
 
 /** Makes a hider for one run. */
@@ -150,7 +160,7 @@ export function makeHider(cfg: HideConfig): Hider {
       re: new RegExp(
         START +
           String
-            .raw`(?:Bearer\s+[A-Za-z0-9._~+\/=-]{8,}(?![@%A-Za-z0-9._~+\/=-])|swamp_[A-Za-z0-9_]{8,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})`,
+            .raw`(?:Bearer\s+[^\s"'\\<>]{8,}|swamp_[A-Za-z0-9_]{8,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})`,
         "g",
       ),
     },
@@ -169,9 +179,10 @@ export function makeHider(cfg: HideConfig): Hider {
     wordRule("computer-name", cfg.hostnames),
   ].filter((r): r is Rule => r !== null);
 
-  // Where the person's own typed words stand, kept as typed: an account or
-  // computer name inside one is not hidden there, so the record never shows
-  // which part of a typed name is the account's.
+  // Where the person's own typed names and words stand, kept as typed:
+  // nothing inside one is hidden there but a known sign-in value, so the
+  // record never shows which part of a typed name is the account's, or reads
+  // as a token or a path.
   const kept = literals(cfg.keepWords);
   const keepRe = kept.length === 0
     ? null
@@ -184,7 +195,7 @@ export function makeHider(cfg: HideConfig): Hider {
 
   /** Matches of every rule in one piece of text, the first rule winning. */
   const spans = (text: string, list: Rule[] = rules): Span[] => {
-    const all: Array<Span & { rank: number }> = [];
+    const all: Array<Span & { rank: number; always: boolean }> = [];
     list.forEach((rule, rank) => {
       rule.re.lastIndex = 0;
       for (const m of text.matchAll(rule.re)) {
@@ -195,16 +206,22 @@ export function makeHider(cfg: HideConfig): Hider {
           part = m[rule.group] ?? "";
         }
         if (part.length === 0) continue;
-        all.push({ start, end: start + part.length, kind: rule.kind, rank });
+        all.push({
+          start,
+          end: start + part.length,
+          kind: rule.kind,
+          rank,
+          always: rule.always === true,
+        });
       }
     });
     all.sort((a, b) => a.rank - b.rank || a.start - b.start);
     const typed = typedIn(text);
     return keepFirst(
       all.filter((s) =>
-        !((s.kind === "account" || s.kind === "computer-name") &&
-          typed.some((t) => t.start <= s.start && s.end <= t.end))
-      ),
+        s.always ||
+        !typed.some((t) => t.start <= s.start && s.end <= t.end)
+      ).map(({ start, end, kind }) => ({ start, end, kind })),
     );
   };
 
@@ -266,6 +283,7 @@ const AUTHOR: Rule = {
   kind: "author",
   re: /("(?:username|displayName)"\s*:\s*")((?:[^"\\]|\\.)+)(")/g,
   group: 2,
+  always: true,
 };
 
 /** Keeps each span that overlaps none kept before it. */

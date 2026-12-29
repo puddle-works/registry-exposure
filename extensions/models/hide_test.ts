@@ -363,3 +363,55 @@ Deno.test("percent-encoded values and an email after Bearer and a line break are
     }
   }
 });
+
+Deno.test("a Bearer token is hidden whatever follows it", () => {
+  const { hide, hideText } = makeHider(CONFIG);
+  const token = "abcdefghijklmnopqrst";
+  const after = [
+    "",
+    "%3D%3D",
+    "%22",
+    "@registry",
+    "==",
+    "-x",
+    ".",
+    ",",
+    '"',
+    "\\",
+    "\n",
+    " end",
+  ];
+  for (const sep of [" ", "\n", "\t"]) {
+    for (const a of after) {
+      const text = `Authorization: Bearer${sep}${token}${a}`;
+      assertEquals(hideText(text).includes(token), false, JSON.stringify(text));
+      const out = hide(JSON.stringify({ d: text }));
+      assertEquals(out.text.includes(token), false, JSON.stringify(text));
+      JSON.parse(out.text);
+    }
+  }
+});
+
+Deno.test("a typed name is left as typed even where it looks like a token or a home folder", () => {
+  const { hide } = makeHider({
+    ...CONFIG,
+    keepWords: [
+      "@swamp_community/widget",
+      "swamp_community",
+      "widget",
+      "@example/home/widget",
+      "example",
+      "home",
+    ],
+  });
+  const raw = JSON.stringify({
+    a: "@swamp_community/widget",
+    b: "@example/home/widget",
+    c: `swamp_abcdefghijkl and ${OTHER_HOME}/x`,
+  });
+  assertEquals(JSON.parse(hide(raw).text), {
+    a: "@swamp_community/widget",
+    b: "@example/home/widget",
+    c: "(hidden: secret) and (hidden: home-folder)/x",
+  });
+});

@@ -970,3 +970,51 @@ Deno.test("AC4: a typed name holding the account's name is kept as typed in ever
     }
   }
 });
+
+Deno.test("AC4: a Bearer token followed by a URL escape or an @ is stored hidden", async () => {
+  const s = setUp({
+    extensions: [{
+      name: "@example/widget",
+      versions: [
+        {
+          version: "2026.01.01.1",
+          yankReason:
+            "Bearer abcdefghijklmnopqrst%3D%3D and Bearer qrstuvwxyzabcdefghij@registry",
+        },
+        { version: "2026.01.02.1" },
+      ],
+    }],
+  });
+  try {
+    const body = await run({ extensions: "@example/widget" }, {});
+    const stored = JSON.stringify(body);
+    for (const leak of ["abcdefghijklmnopqrst", "qrstuvwxyzabcdefghij"]) {
+      assertEquals(stored.includes(leak), false, leak);
+    }
+  } finally {
+    s.restore();
+  }
+});
+
+Deno.test("AC4: a typed name that looks like a token or a home folder is kept as typed in replies", async () => {
+  for (const name of ["@swamp_community/widget", "@example/home/widget"]) {
+    const s = setUp({ extensions: [{ ...WIDGET, name }] });
+    try {
+      const body = await run({ extensions: `${name}@2026.01.03.1` }, {});
+      for (const l of body.items[0].lookups) {
+        for (const t of [l.stdout, l.stderr, l.body]) {
+          if (t) {
+            assertEquals(
+              /\(hidden: (secret|home-folder)\)/.test(t),
+              false,
+              `${name}: ${l.asked}`,
+            );
+          }
+        }
+      }
+      assertStringIncludes(body.items[0].lookups[1].stdout ?? "", name);
+    } finally {
+      s.restore();
+    }
+  }
+});

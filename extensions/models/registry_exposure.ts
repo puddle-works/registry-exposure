@@ -283,7 +283,7 @@ async function probe(args: RunArgs, hidden: { text: (s: string) => string }) {
     secrets: [env.SWAMP_API_KEY, env.SWAMP_SIGNIN_TOKEN].filter(
       (s): s is string => typeof s === "string",
     ),
-    keepWords: typedWords(wanted),
+    keepWords: [...typedWords(wanted), ...wanted.map((w) => w.name)],
     homes: env.HOME ? [env.HOME] : [],
     hostnames: host ? [host, host.split(".")[0]] : [],
   };
