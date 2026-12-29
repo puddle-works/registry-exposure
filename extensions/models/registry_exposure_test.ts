@@ -57,7 +57,15 @@ Deno.test("run arguments reject values of the wrong type", () => {
 });
 
 Deno.test("run writes one result resource with the arguments it ran with", async () => {
-  using runStub = stub(behaviour, "run", () => Promise.resolve([]));
+  using runStub = stub(behaviour, "run", () =>
+    Promise.resolve({
+      registry: "https://swamp-club.com",
+      signedIn: { available: false, failure: null },
+      items: [],
+      counts: { extensions: 0, versions: 0, lookups: 0, failedLookups: 0 },
+      failures: [],
+      summary: [],
+    }));
   const args = RunArgsSchema.parse(REQUIRED);
   const writes: Array<{ specName: string; data: Record<string, unknown> }> = [];
   const out = await model.methods.run.execute(args, {

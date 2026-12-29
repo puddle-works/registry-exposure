@@ -1,0 +1,43 @@
+# 0003. Keep each reply as received, but for what is hidden
+
+## Status
+
+Accepted, 2026-12-29 (the owner's choice 793-2 A).
+
+## Context
+
+AC2 wants each lookup's exact reply stored; the spec's constraints say records
+hold no email address, home-folder path, host name, account name or secret
+value. Real replies hold some of these: swamp's `info` names the author's
+username and display name, an error can name a temporary path, a publisher's own
+text can name anyone, and a download link carries a signature.
+
+## Decision
+
+Each reply is stored whole, never cut (one version's reply can be 845 KB). Only
+these parts are replaced by `(hidden: KIND)`, each listed with where it was
+(`stdout`, `stderr` or `body`, and its line): sign-in values and anything shaped
+like a token (`secret`), a URL's signature values (`signature`), email
+addresses, the signed-in account's username, name and email (`account`, read
+from `swamp auth whoami` at the start and never stored), every `username` and
+`displayName` field (`author`), home-folder paths, the throwaway and temporary
+folders, and this computer's name. A value shorter than three characters is
+never hidden. Replies are read for their answers as received, before hiding;
+everything stored, logged or thrown is hidden the same way.
+
+The person's own input is kept as typed: `args.extensions`, each extension's
+name, the names in `asked`, the summary and log lines. An account word that is
+also a collective or name part the person typed is left as typed everywhere,
+replies included, so no `account` marker stands in for a typed name and the
+record can't show which name is the signed-in account. Author fields stay hidden
+whatever they hold.
+
+## Consequences
+
+- Apart from the hidden parts, a stored reply is byte for byte what came back.
+- If `swamp auth whoami` fails, the signed-in half doesn't run, so no signed-in
+  reply is stored; the signed-out replies are still stored, with every rule but
+  `account`, whose words are then unknown. A public description naming the
+  account would then be kept.
+- Publishers' own text (descriptions, release notes) is otherwise kept as the
+  registry gives it.

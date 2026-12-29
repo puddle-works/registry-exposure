@@ -25,8 +25,34 @@
     "workflow": "workflows/",
     "tests": "extensions/models/registry_exposure_test.ts"
   },
-  "reuse": [],
-  "fixtures": [],
+  "reuse": [
+    {
+      "path": "extensions/models/_lib/names.ts",
+      "what": "Reading and checking the extensions input, the 20-extension and 50-version caps"
+    },
+    {
+      "path": "extensions/models/_lib/hide.ts",
+      "what": "Hiding secrets, signatures, emails, account and author names, paths and the computer's name in anything stored, logged or thrown"
+    },
+    {
+      "path": "extensions/models/_lib/signed_out.ts",
+      "what": "The signed-out half: GETs under the registry's extensions API with no credential"
+    },
+    {
+      "path": "extensions/models/_lib/signed_in.ts",
+      "what": "The signed-in half: swamp's environment, its allowed commands and the runner"
+    },
+    {
+      "path": "extensions/models/_lib/summary.ts",
+      "what": "Reading each reply into an answer or a failure kind"
+    }
+  ],
+  "fixtures": [
+    {
+      "path": "extensions/models/testdata/fixture_registry.ts",
+      "what": "A fake registry web API and fake swamp, in the live shapes"
+    }
+  ],
   "invariants": [
     {
       "id": "INV1",
@@ -39,6 +65,22 @@
     {
       "id": "INV3",
       "text": "Existing methods, inputs, settings and workflows keep their names and behaviour"
+    },
+    {
+      "id": "INV4",
+      "text": "Only swamp auth whoami, extension search, extension info, extension visibility without --set and extension pull into the throwaway folder run; never yank, push or repo init (only the allowed swamp commands run, each pull into its own new folder)"
+    },
+    {
+      "id": "INV5",
+      "text": "The signed-out half sends no credential and makes GETs under the extensions API only, never a download (AC3: a web lookup is a plain GET with no credential; a URL outside the extensions API is never requested)"
+    },
+    {
+      "id": "INV6",
+      "text": "Every stored, logged or thrown string goes through the hiding, except the person's own input kept as typed (AC4: no sign-in value, email, path, host or account name is stored or logged)"
+    },
+    {
+      "id": "INV7",
+      "text": "The throwaway folder, with every pull folder, is removed after every run (the throwaway folder is gone after a run that succeeds, throws or is not signed in)"
     }
   ]
 }

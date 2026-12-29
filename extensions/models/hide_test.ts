@@ -1,0 +1,150 @@
+/**
+ * Tests of what is hidden in a stored reply (793-2 A): each kind replaced by
+ * `(hidden: KIND)` and listed with its line, the rest of the reply unchanged.
+ *
+ * All values are made up.
+ *
+ * @module
+ */
+import { assertEquals } from "jsr:@std/assert@1.0.19";
+import { OTHER_HOME, SAMPLE_HOME } from "./testdata/fixture_registry.ts";
+import { type HideConfig, makeHider } from "./_lib/hide.ts";
+
+const CONFIG: HideConfig = {
+  secrets: ["sk-made-up-0123456789abcdef"],
+  accountWords: ["sample-user", "Sample User", "someone@example.com"],
+  keepWords: ["example", "widget"],
+  homes: [SAMPLE_HOME],
+  tempDirs: ["/var/folders/xy/T/registry-exposure-abc"],
+  hostnames: ["sample-mac.example", "sample-mac"],
+};
+
+Deno.test("a reply with nothing to hide is kept byte for byte", () => {
+  const { hide } = makeHider(CONFIG);
+  const reply = '{\n  "name": "@example/widget",\n  "x": "  spaces  "\n}\n';
+  assertEquals(hide(reply), { text: reply, hidden: [] });
+});
+
+Deno.test("each kind is hidden and listed with its line", () => {
+  const { hide } = makeHider(CONFIG);
+  const reply = [
+    '{"author": {"username": "pub-person", "displayName": "Pub Person"},', // 1
+    ' "key": "sk-made-up-0123456789abcdef",', // 2
+    ' "mail": "someone.else@example.org",', // 3
+    ' "by": "sample-user did it, Sample User too",', // 4
+    ` "path": "${SAMPLE_HOME}/dev/x and ${OTHER_HOME}/y",`, // 5
+    ' "tmp": "/var/folders/xy/T/registry-exposure-abc/pull-1/a.ts",', // 6
+    ' "tmp2": "/private/var/folders/zz/T/swamp_pull_1/b.ts",', // 7
+    ' "host": "built on sample-mac today",', // 8
+    ' "url": "https://store.example/a.tgz?X-Goog-Signature=abc123&ok=1",', // 9
+    ' "tok": "Bearer abcdefghijklmnop"}', // 10
+  ].join("\n");
+  const { text, hidden } = hide(reply);
+  const lines = text.split("\n");
+  assertEquals(
+    lines[0],
+    '{"author": {"username": "(hidden: author)", "displayName": "(hidden: author)"},',
+  );
+  assertEquals(lines[1], ' "key": "(hidden: secret)",');
+  assertEquals(lines[2], ' "mail": "(hidden: email)",');
+  assertEquals(
+    lines[3],
+    ' "by": "(hidden: account) did it, (hidden: account) too",',
+  );
+  assertEquals(
+    lines[4],
+    ' "path": "(hidden: home-folder)/dev/x and (hidden: home-folder)/y",',
+  );
+  assertEquals(lines[5], ' "tmp": "(hidden: temporary-folder)/pull-1/a.ts",');
+  assertEquals(lines[6], ' "tmp2": "(hidden: temporary-folder)",');
+  assertEquals(lines[7], ' "host": "built on (hidden: computer-name) today",');
+  assertEquals(
+    lines[8],
+    ' "url": "https://store.example/a.tgz?X-Goog-Signature=(hidden: signature)&ok=1",',
+  );
+  assertEquals(lines[9], ' "tok": "(hidden: secret)"}');
+  assertEquals(
+    hidden.map((h) => `${h.line}:${h.kind}`),
+    [
+      "1:author",
+      "1:author",
+      "2:secret",
+      "3:email",
+      "4:account",
+      "4:account",
+      "5:home-folder",
+      "5:home-folder",
+      "6:temporary-folder",
+      "7:temporary-folder",
+      "8:computer-name",
+      "9:signature",
+      "10:secret",
+    ],
+  );
+});
+
+Deno.test("account words are matched whole and case ignored", () => {
+  const { hide } = makeHider(CONFIG);
+  assertEquals(hide("SAMPLE-USER x").text, "(hidden: account) x");
+  assertEquals(hide("notsample-userx").text, "notsample-userx");
+});
+
+Deno.test("an account word the person typed is left as typed", () => {
+  const { hide } = makeHider({
+    ...CONFIG,
+    accountWords: ["example", "sample-user"],
+  });
+  assertEquals(
+    hide('{"name": "@example/widget", "owner": "sample-user"}').text,
+    '{"name": "@example/widget", "owner": "(hidden: account)"}',
+  );
+});
+
+Deno.test("author fields stay hidden even when they are a typed word", () => {
+  const { hide } = makeHider(CONFIG);
+  assertEquals(
+    hide('{"username": "example"}').text,
+    '{"username": "(hidden: author)"}',
+  );
+});
+
+Deno.test("a value shorter than 3 characters is never hidden", () => {
+  const { hide } = makeHider({
+    ...CONFIG,
+    homes: ["/"],
+    accountWords: ["ab"],
+    secrets: ["x"],
+    hostnames: ["h"],
+    tempDirs: ["/"],
+  });
+  const reply = '{"a": "/b/c", "b": "ab x h"}';
+  assertEquals(hide(reply).text, reply);
+});
+
+Deno.test("an email-looking extension and version is not an email", () => {
+  const { hide } = makeHider(CONFIG);
+  const reply =
+    "[https://swamp-club.com/api/v1/extensions/%40example%2Fwidget@2026.01.01.1/checksum] @example/widget@2026.01.01.1";
+  assertEquals(hide(reply).text, reply);
+});
+
+Deno.test("hideText hides a string without listing", () => {
+  const { hideText } = makeHider(CONFIG);
+  assertEquals(
+    hideText("Superseded; ask someone@example.com or sample-user"),
+    "Superseded; ask (hidden: email) or (hidden: account)",
+  );
+});
+
+Deno.test("other token shapes are secrets", () => {
+  const { hide } = makeHider(CONFIG);
+  const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4eHh4eHgifQ.c2lnbmF0dXJlLXg";
+  const ghp = "ghp_" + "A".repeat(36);
+  const pat = "github_pat_" + "B".repeat(40);
+  const swamp = "swamp_" + "c".repeat(24);
+  const { text } = hide(`${jwt} ${ghp} ${pat} ${swamp}`);
+  assertEquals(
+    text,
+    "(hidden: secret) (hidden: secret) (hidden: secret) (hidden: secret)",
+  );
+});
