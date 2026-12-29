@@ -914,3 +914,32 @@ Deno.test("a yank reason known only from swamp's pull is stored as text, not JSO
     s.restore();
   }
 });
+
+Deno.test("AC4: a token after Bearer and a line break, and an email before a hyphen, are stored hidden", async () => {
+  const ghp = "ghp_" + "A".repeat(36);
+  const s = setUp({
+    extensions: [{
+      name: "@example/widget",
+      versions: [
+        {
+          version: "2026.01.01.1",
+          yankReason: `Leaked Authorization: Bearer\n${ghp}`,
+        },
+        {
+          version: "2026.01.02.1",
+          yankReason: "Ask other@example.org- thanks",
+        },
+        { version: "2026.01.03.1" },
+      ],
+    }],
+  });
+  try {
+    const body = await run({ extensions: "@example/widget" }, {});
+    const stored = JSON.stringify(body);
+    for (const leak of [ghp, "other@example.org"]) {
+      assertEquals(stored.includes(leak), false, leak);
+    }
+  } finally {
+    s.restore();
+  }
+});

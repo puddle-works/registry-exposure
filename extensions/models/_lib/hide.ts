@@ -70,11 +70,14 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 const MIN = 3;
 
 /**
- * The start of a word: not after a letter, digit or `_`. In text that could not
- * be decoded, also just after an escape such as `\n`, whose letter is not part
- * of the word.
+ * The start of a word: not after a letter or digit (so `_` and `-` end a word
+ * too). In text that could not be decoded, also just after an escape such as
+ * `\n` or `\u0001`, which is not part of the word.
  */
-const START = String.raw`(?:(?<![A-Za-z0-9_])|(?<=\\[nrtbf]))`;
+const START = String
+  .raw`(?:(?<![A-Za-z0-9])|(?<=\\[nrtbf])|(?<=\\u[0-9A-Fa-f]{4}))`;
+/** The end of a word: no letter or digit next. */
+const END = "(?![A-Za-z0-9])";
 
 /** Literal values, as they are and as JSON writes them inside a string. */
 function literals(values: string[]): string[] {
@@ -104,7 +107,9 @@ function wordRule(kind: HideKind, words: string[], flags = "gi"): Rule | null {
   return {
     kind,
     re: new RegExp(
-      `${START}(?:${ws.map(escape).join("|")})(?![A-Za-z0-9_])`,
+      `${START}(?:${
+        ws.map((w) => escape(w).replace(/ +/g, String.raw`\s+`)).join("|")
+      })${END}`,
       flags,
     ),
   };
@@ -157,7 +162,7 @@ export function makeHider(cfg: HideConfig): Hider {
     {
       kind: "email",
       re:
-        /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9-])/g,
+        /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9])/g,
     },
     wordRule("account", account),
     wordRule("computer-name", cfg.hostnames),
@@ -175,7 +180,7 @@ export function makeHider(cfg: HideConfig): Hider {
           for (let g = 1; g < rule.group; g++) start += (m[g] ?? "").length;
           part = m[rule.group] ?? "";
         }
-        if (part.length === 0 || part.includes("\n")) continue;
+        if (part.length === 0) continue;
         all.push({ start, end: start + part.length, kind: rule.kind, rank });
       }
     });

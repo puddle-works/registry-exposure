@@ -269,8 +269,12 @@ Deno.test("every value is hidden in every place it can stand, in a reply and in 
     '"',
     "é",
     "\\n",
+    "\\u0001",
+    "_",
+    "-",
+    "Bearer\n",
   ];
-  const after = ["", " ", "\n", ".", ",", "\\", '"', ")"];
+  const after = ["", " ", "\n", ".", ",", "\\", '"', ")", "-", "_", "-x"];
   for (const v of values) {
     for (const b of before) {
       for (const a of after) {
@@ -282,7 +286,33 @@ Deno.test("every value is hidden in every place it can stand, in a reply and in 
         assertEquals(out.text.includes(v), false, `reply ${raw}`);
         const back = JSON.parse(out.text).d as string;
         assertEquals(back.includes(v), false, `decoded ${raw}`);
+        const rawPlain = hideText(raw);
+        assertEquals(rawPlain.includes(v), false, `raw as plain ${raw}`);
       }
     }
+  }
+});
+
+Deno.test("a token on the line after Bearer is hidden, in a reply and in plain text", () => {
+  const { hide, hideText } = makeHider(CONFIG);
+  const ghp = "ghp_" + "A".repeat(36);
+  const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4eHh4eHgifQ.c2lnbmF0dXJlLXg";
+  for (const t of [ghp, "swamp_abcdefghijkl", jwt]) {
+    const text = `Leaked Authorization: Bearer\n${t} here`;
+    assertEquals(hideText(text).includes(t), false, t);
+    const out = hide(JSON.stringify({ d: text }));
+    assertEquals(out.text.includes(t), false, t);
+    JSON.parse(out.text);
+  }
+});
+
+Deno.test("an account name split over a line or written with two spaces is hidden", () => {
+  const { hide, hideText } = makeHider(CONFIG);
+  for (
+    const text of ["by Sample\nUser", "by Sample  User", "by sample\tuser"]
+  ) {
+    assertEquals(/Sample\s+User/i.test(hideText(text)), false, text);
+    const out = hide(JSON.stringify({ d: text }));
+    assertEquals(/Sample\s+User/i.test(JSON.parse(out.text).d), false, text);
   }
 });

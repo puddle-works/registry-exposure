@@ -23,7 +23,11 @@ from `swamp auth whoami` at the start and never stored), every `username` and
 `displayName` field (`author`), home-folder paths, the throwaway and temporary
 folders, and this computer's name. A value shorter than three characters is
 never hidden. Replies are read for their answers as received, before hiding;
-everything stored, logged or thrown is hidden the same way.
+everything stored, logged or thrown is hidden the same way. Inside each quoted
+JSON string the rules read the string's decoded text, and each match is mapped
+back to the escapes it came from, so a value just after an escape such as `\n`
+is found and the stored JSON stays valid; anywhere else a backslash, `_` or `-`
+ends a word as a space does.
 
 The person's own input is kept as typed: `args.extensions`, each extension's
 name, the names in `asked`, the summary and log lines. An account word that is

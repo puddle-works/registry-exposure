@@ -31,12 +31,17 @@
       "tests": [
         "AC4: no sign-in value, email, path, host or account name is stored or logged",
         "AC4: values after a JSON-escaped line break are hidden in stored replies",
+        "AC4: a yank reason with a backslash before a value to hide is stored hidden",
+        "AC4: an email just after a \\u escape is hidden in stored replies",
         "each kind is hidden and listed with its line",
         "other token shapes are secrets",
-        "a value after a JSON-escaped line break or tab is still hidden, and the JSON stays valid"
+        "a value after a JSON-escaped line break or tab is still hidden, and the JSON stays valid",
+        "plain text: a value after a real backslash is hidden",
+        "a reply: a value is hidden whatever JSON escape comes before it, and the JSON stays valid",
+        "every value is hidden in every place it can stand, in a reply and in plain text"
       ],
       "manual": {
-        "check": "Ran run() on the fixture registry with yank reasons holding a backslash followed by the made-up account name, an email and a ghp_ token: each was in the returned yankReason, not hidden",
+        "check": "Ran run() on the fixture registry with a yank reason holding Bearer, a line break and a made-up ghp_ token, and another holding a made-up email followed by a hyphen: each value was in the returned yankReason and in four stored replies, not hidden",
         "by": "independent reviewer",
         "passed": false
       }
