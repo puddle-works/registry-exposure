@@ -138,7 +138,9 @@ export function readSwamp(kind: LookupKind, reply: SwampReply): Reading {
       ? { state: "ok", json: j }
       : { state: "failure", kind: "failed" };
   }
-  const err = reply.stderr;
+  // swamp --json writes {"error": "..."}: read the message as text.
+  const j = parse(reply.stderr);
+  const err = isObj(j) && typeof j.error === "string" ? j.error : reply.stderr;
   // A yanked version first: its reason is the publisher's own text, and may
   // hold words that would otherwise read as a failure.
   if (kind === "pull-check") {

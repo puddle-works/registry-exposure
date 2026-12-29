@@ -3,10 +3,13 @@
  * part is replaced by `(hidden: KIND)`; in a reply, each is also listed with
  * its line, and everything else in the reply is kept exactly as received.
  *
- * Matches are found on the text as received, every rule at once; where two
- * overlap, the rule listed first wins; the author rule is first, so an author
- * value is hidden whole. A word may start just after a JSON escape such as
- * `\n`, as in a description of several lines. A value or word shorter than three
+ * A reply is read as received. Inside each quoted string that is valid JSON,
+ * the rules run on the string's decoded text, and each match is mapped back to
+ * the escapes it came from, so a value after `\n` or `\u0001` is found and
+ * the JSON stays valid; anywhere else, and in plain text, they run on the text
+ * itself, where a backslash ends a word like any other sign. An author value
+ * (`"username"` or `"displayName"`) is hidden whole, first. Where two rules
+ * overlap, the rule listed first wins. A value or word shorter than three
  * characters is never hidden, so a HOME of `/` hides nothing. An account word
  * the person typed as a collective or a name part is left as typed, so no
  * marker stands in for a typed name.
@@ -67,11 +70,11 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 const MIN = 3;
 
 /**
- * The start of a word: not after a letter, digit or `_`, or just after a JSON
- * escape such as `\n`, `\t`, `\\` or `\"`, which is not part of the word.
+ * The start of a word: not after a letter, digit or `_`. In text that could not
+ * be decoded, also just after an escape such as `\n`, whose letter is not part
+ * of the word.
  */
-const START = String
-  .raw`(?:(?<![A-Za-z0-9_\\])|(?<=\\[nrtbf\\/"])|(?<=\\u[0-9A-Fa-f]{4}))`;
+const START = String.raw`(?:(?<![A-Za-z0-9_])|(?<=\\[nrtbf]))`;
 
 /** Literal values, as they are and as JSON writes them inside a string. */
 function literals(values: string[]): string[] {
@@ -124,12 +127,6 @@ export function makeHider(cfg: HideConfig): Hider {
     return t.startsWith("/var/") ? [t, `/private${t}`] : [t];
   });
   const rules: Rule[] = [
-    // First: an author value is hidden whole, whatever else it holds.
-    {
-      kind: "author",
-      re: /("(?:username|displayName)"\s*:\s*")((?:[^"\\]|\\.)+)(")/g,
-      group: 2,
-    },
     literalRule("secret", cfg.secrets),
     literalRule("temporary-folder", dirs),
     {
@@ -160,15 +157,16 @@ export function makeHider(cfg: HideConfig): Hider {
     {
       kind: "email",
       re:
-        /(?:(?<![A-Za-z0-9._%+\\-])|(?<=\\[nrtbf\\/"]))[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9-])/g,
+        /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9-])/g,
     },
     wordRule("account", account),
     wordRule("computer-name", cfg.hostnames),
   ].filter((r): r is Rule => r !== null);
 
-  const spans = (text: string): Span[] => {
+  /** Matches of every rule in one piece of text, the first rule winning. */
+  const spans = (text: string, list: Rule[] = rules): Span[] => {
     const all: Array<Span & { rank: number }> = [];
-    rules.forEach((rule, rank) => {
+    list.forEach((rule, rank) => {
       rule.re.lastIndex = 0;
       for (const m of text.matchAll(rule.re)) {
         let start = m.index!;
@@ -182,16 +180,39 @@ export function makeHider(cfg: HideConfig): Hider {
       }
     });
     all.sort((a, b) => a.rank - b.rank || a.start - b.start);
-    const kept: Span[] = [];
-    for (const s of all) {
-      if (kept.some((k) => s.start < k.end && k.start < s.end)) continue;
-      kept.push(s);
-    }
-    return kept.sort((a, b) => a.start - b.start);
+    return keepFirst(all);
   };
 
-  const hide = (text: string) => {
-    const found = spans(text);
+  /** Matches in a reply, each quoted JSON string read decoded. */
+  const replySpans = (text: string): Span[] => {
+    const found: Span[] = spans(text, [AUTHOR]);
+    let at = 0;
+    const plain = (from: number, to: number) => {
+      for (const s of spans(text.slice(from, to))) {
+        found.push({ ...s, start: s.start + from, end: s.end + from });
+      }
+    };
+    for (const m of text.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)) {
+      const from = m.index! + 1;
+      plain(at, m.index!);
+      const d = decode(m[1]);
+      if (d === null) plain(from, from + m[1].length);
+      else {
+        for (const s of spans(d.text)) {
+          found.push({
+            ...s,
+            start: from + d.starts[s.start],
+            end: from + d.ends[s.end - 1],
+          });
+        }
+      }
+      at = from + m[1].length;
+    }
+    plain(at, text.length);
+    return keepFirst(found).sort((a, b) => a.start - b.start);
+  };
+
+  const replace = (text: string, found: Span[]) => {
     if (found.length === 0) return { text, hidden: [] };
     let out = "";
     let at = 0;
@@ -208,5 +229,66 @@ export function makeHider(cfg: HideConfig): Hider {
     return { text: out + text.slice(at), hidden };
   };
 
-  return { hide, hideText: (text) => hide(text).text };
+  return {
+    hide: (text) => replace(text, replySpans(text)),
+    hideText: (text) =>
+      replace(text, spans(text).sort((a, b) => a.start - b.start)).text,
+  };
+}
+
+/** An author value, hidden whole whatever it holds. */
+const AUTHOR: Rule = {
+  kind: "author",
+  re: /("(?:username|displayName)"\s*:\s*")((?:[^"\\]|\\.)+)(")/g,
+  group: 2,
+};
+
+/** Keeps each span that overlaps none kept before it. */
+function keepFirst(all: Span[]): Span[] {
+  const kept: Span[] = [];
+  for (const s of all) {
+    if (kept.some((k) => s.start < k.end && k.start < s.end)) continue;
+    kept.push(s);
+  }
+  return kept;
+}
+
+const SIMPLE: Record<string, string> = {
+  '"': '"',
+  "\\": "\\",
+  "/": "/",
+  b: "\b",
+  f: "\f",
+  n: "\n",
+  r: "\r",
+  t: "\t",
+};
+
+/**
+ * Decodes the inside of a JSON string, with where each decoded character's
+ * escape starts and ends in it; null when it isn't valid JSON.
+ */
+function decode(
+  raw: string,
+): { text: string; starts: number[]; ends: number[] } | null {
+  let text = "";
+  const starts: number[] = [];
+  const ends: number[] = [];
+  for (let i = 0; i < raw.length;) {
+    let ch = raw[i];
+    let len = 1;
+    if (ch === "\\") {
+      const next = raw[i + 1];
+      const hex = raw.slice(i + 2, i + 6);
+      if (next in SIMPLE) [ch, len] = [SIMPLE[next], 2];
+      else if (next === "u" && /^[0-9A-Fa-f]{4}$/.test(hex)) {
+        [ch, len] = [String.fromCharCode(parseInt(hex, 16)), 6];
+      } else return null;
+    } else if (ch < " ") return null;
+    text += ch;
+    starts.push(i);
+    ends.push(i + len);
+    i += len;
+  }
+  return { text, starts, ends };
 }

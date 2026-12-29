@@ -844,3 +844,73 @@ Deno.test("an error making the throwaway folder is thrown hidden", async () => {
     s.restore();
   }
 });
+
+Deno.test("AC4: a yank reason with a backslash before a value to hide is stored hidden", async () => {
+  const ghp = "ghp_" + "A".repeat(36);
+  const reasons = [
+    `Ask CORP\\${ACCOUNT.username}`,
+    "Ask \\other@example.org",
+    `Leaked \\${ghp}`,
+  ];
+  const s = setUp({
+    extensions: [{
+      name: "@example/widget",
+      versions: [
+        ...reasons.map((r, i) => ({
+          version: `2026.01.0${i + 1}.1`,
+          yankReason: r,
+        })),
+        { version: "2026.01.09.1" },
+      ],
+    }],
+  });
+  try {
+    const body = await run({ extensions: "@example/widget" }, {});
+    const stored = JSON.stringify(body);
+    for (const leak of [ACCOUNT.username, "other@example.org", ghp]) {
+      assertEquals(stored.includes(leak), false, leak);
+    }
+    assertEquals(
+      body.items[0].versions.filter((v) => v.yanked === "yes").length,
+      3,
+    );
+  } finally {
+    s.restore();
+  }
+});
+
+Deno.test("AC4: an email just after a \\u escape is hidden in stored replies", async () => {
+  const s = setUp({
+    extensions: [{
+      ...WIDGET,
+      description: "Contact:\u0001someone.else@example.org",
+    }],
+  });
+  try {
+    const body = await run({ extensions: "@example/widget@2026.01.03.1" }, {});
+    assertEquals(JSON.stringify(body).includes("someone.else"), false);
+  } finally {
+    s.restore();
+  }
+});
+
+Deno.test("a yank reason known only from swamp's pull is stored as text, not JSON", async () => {
+  const s = setUp({
+    extensions: [{
+      name: "@example/widget",
+      private: true,
+      versions: [
+        { version: "2026.01.01.1", yankReason: 'Use "v2"\nnow' },
+        { version: "2026.01.02.1" },
+      ],
+    }],
+  });
+  try {
+    const body = await run({ extensions: "@example/widget@2026.01.01.1" }, {});
+    const v = body.items[0].versions[0];
+    assertEquals(v.yanked, "yes");
+    assertEquals(v.yankReason, 'Use "v2"\nnow');
+  } finally {
+    s.restore();
+  }
+});

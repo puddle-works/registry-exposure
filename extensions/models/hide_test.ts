@@ -210,3 +210,79 @@ Deno.test("a value after an escaped backslash, slash or quote is still hidden", 
   }
   JSON.parse(out.text);
 });
+
+Deno.test("plain text: a value after a real backslash is hidden", () => {
+  const { hideText } = makeHider(CONFIG);
+  const ghp = "ghp_" + "A".repeat(36);
+  const out = hideText(
+    `Ask CORP\\sample-user, Ask \\other@example.org, Leaked \\${ghp}`,
+  );
+  for (const leak of ["sample-user", "other@example.org", ghp]) {
+    assertEquals(out.includes(leak), false, leak);
+  }
+});
+
+Deno.test("a reply: a value is hidden whatever JSON escape comes before it, and the JSON stays valid", () => {
+  const { hide } = makeHider({ ...CONFIG, accountWords: ["testword"] });
+  const raw = JSON.stringify({
+    a: "CORP\\testword",
+    b: "\ttestword",
+    c: "\u0001someone.else@example.org",
+    d: "\u0001testword",
+  });
+  assertEquals(raw.includes("\\u0001someone"), true);
+  const out = hide(raw);
+  for (const leak of ["testword", "someone.else"]) {
+    assertEquals(out.text.includes(leak), false, leak);
+  }
+  assertEquals(JSON.parse(out.text), {
+    a: "CORP\\(hidden: account)",
+    b: "\t(hidden: account)",
+    c: "\u0001(hidden: email)",
+    d: "\u0001(hidden: account)",
+  });
+});
+
+Deno.test("every value is hidden in every place it can stand, in a reply and in plain text", () => {
+  const { hide, hideText } = makeHider(CONFIG);
+  const ghp = "ghp_" + "A".repeat(36);
+  const values = [
+    "sample-user",
+    "Sample User",
+    "someone@example.com",
+    "other.person@example.org",
+    ghp,
+    "swamp_abcdefghijkl",
+    "sample-mac",
+    "sk-made-up-0123456789abcdef",
+  ];
+  const before = [
+    "",
+    " ",
+    "\n",
+    "\t",
+    "\\",
+    "\u0001",
+    "/",
+    "(",
+    "'",
+    '"',
+    "é",
+    "\\n",
+  ];
+  const after = ["", " ", "\n", ".", ",", "\\", '"', ")"];
+  for (const v of values) {
+    for (const b of before) {
+      for (const a of after) {
+        const text = `Note:${b}${v}${a} end`;
+        const plain = hideText(text);
+        assertEquals(plain.includes(v), false, `plain ${JSON.stringify(text)}`);
+        const raw = JSON.stringify({ d: text });
+        const out = hide(raw);
+        assertEquals(out.text.includes(v), false, `reply ${raw}`);
+        const back = JSON.parse(out.text).d as string;
+        assertEquals(back.includes(v), false, `decoded ${raw}`);
+      }
+    }
+  }
+});
