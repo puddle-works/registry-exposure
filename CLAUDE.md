@@ -77,3 +77,66 @@ It holds one puddle: one extension with one bounded purpose.
 
 [adr]: https://github.com/puddle-works/puddleworks-apps/blob/main/docs/adr/ADR-004-one-repo-per-puddle.md
 [ui]: https://github.com/puddle-works/puddleworks-capture/blob/main/docs/adr/ADR-006-preact-on-the-server.md
+
+<!-- BEGIN puddleworks-factory app section -->
+# registry-exposure
+
+Probe registry replies and exposure. Built by puddleworks-factory from the app spec `registry-exposure`;
+the specification below was agreed before it was handed over.
+
+Spec: [where it was agreed](http://127.0.0.1:3002/requests/26abf660-efbd-41ad-b405-450e31fa6643), version 1, hash `ef070f88b117c1d225bf1b29d048a430e4cf90df1c8bc8697ff279ac75b1bac0`.
+
+## Bounded purpose
+
+For a list of swamp extensions, each optionally with versions, run read-only registry lookups (search, info, version listing and a pull check) once as the signed-in swamp user on this computer and once signed out with no credential, store each lookup's reply and exit code, and report for each version whether each kind of caller can still list, read or pull it; it yanks, publishes and changes nothing, and pull checks use a throwaway folder that is always deleted.
+
+## Inputs (the run form)
+
+- `extensions` (string, required) — The extensions to check, separated by commas, spaces or new lines, each as @collective/name, or @collective/name@VERSION to check only that version (repeat the name for more than one). With no version, every version the registry lists is checked, and the latest.
+
+## Settings (set once per model instance)
+
+None.
+
+## Output
+
+One dated result stored per run. For each extension: every lookup made, with the caller (signed in or signed out), what was asked, the exit code or HTTP status and the reply as the registry gave it, with only secrets, the download link's signature, email addresses, home-folder paths, this computer's name, the signed-in account's own names and author names replaced by a marked placeholder, each replacement listed by where it was. Then one line per version: whether it is yanked, and for each kind of caller whether it is listed, readable and pullable (yes, no, or unknown where no lookup for that caller answers it), with the version's yank reason when there is one. Counts of extensions, versions and lookups, and any lookup that failed for a reason other than the answer itself (swamp not signed in, the registry unreachable, a time-out).
+
+## Out of scope
+
+- Yanking, publishing or changing visibility
+- Installing anything into a real swamp repo; pull checks use a throwaway folder
+
+Anything on this list, or anything beyond the purpose above, needs a new
+spec. Do not add it here, and do not add permissions or secrets the
+settings above do not name.
+
+## Finishing the draft
+
+1. Replace the `run` stub in `extensions/models/registry_exposure.ts` with the
+   real behaviour. Keep the argument names: the workflow and the run form
+   depend on them.
+2. Give `ResultSchema.items` the shape of the output above, and add tests for
+   the behaviour to `extensions/models/registry_exposure_test.ts`. Leave the
+   generated tests as they are: they stub `run`, so they keep passing. Tests
+   of the behaviour call `run` directly with working settings.
+3. If the tests need permissions (`--allow-read`, `--allow-net`, …), add the
+   same flags to the "Test it" command in `README.md` and to the test commands
+   in `.github/workflows/ci.yml`, and, if the repo has a `Makefile`, to its
+   `test` target.
+4. `deno check` and `deno test` must pass before review.
+
+A web UI is Preact rendered on the server, written with `h()` in `.ts`,
+because the swamp registry rejects `.tsx`. The Factory's viewer works this
+way.
+
+## Builder profile
+
+`spec/factory.json` is this app's builder profile: what the extension is the
+home for, its methods and what each serves, where new code goes, what
+to reuse, its test fixtures and its invariants. Read it before changing the
+app, complete the starter the draft wrote, and keep it true as the app
+changes; readiness checks it. The Factory's
+`docs/contracts/factory-profile.md` says what each field holds.
+
+<!-- END puddleworks-factory app section -->
