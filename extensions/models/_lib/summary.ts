@@ -139,6 +139,12 @@ export function readSwamp(kind: LookupKind, reply: SwampReply): Reading {
       : { state: "failure", kind: "failed" };
   }
   const err = reply.stderr;
+  // A yanked version first: its reason is the publisher's own text, and may
+  // hold words that would otherwise read as a failure.
+  if (kind === "pull-check") {
+    const y = /HTTP 410\): Version has been yanked \((.*)\) \[/s.exec(err);
+    if (y) return { state: "absent", yanked: y[1] };
+  }
   const f = swampFailure(reply);
   if (f !== "failed") return { state: "failure", kind: f };
   if (kind === "info" && /not found in the registry/.test(err)) {
@@ -148,8 +154,6 @@ export function readSwamp(kind: LookupKind, reply: SwampReply): Reading {
     return { state: "absent" };
   }
   if (kind === "pull-check") {
-    const y = /HTTP 410\): Version has been yanked \((.*)\) \[/.exec(err);
-    if (y) return { state: "absent", yanked: y[1] };
     if (
       /HTTP 410|HTTP 404|not found in the registry|on no release channel/
         .test(err)

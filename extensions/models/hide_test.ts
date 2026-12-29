@@ -148,3 +148,65 @@ Deno.test("other token shapes are secrets", () => {
     "(hidden: secret) (hidden: secret) (hidden: secret) (hidden: secret)",
   );
 });
+
+Deno.test("a value after a JSON-escaped line break or tab is still hidden, and the JSON stays valid", () => {
+  const { hide } = makeHider(CONFIG);
+  const ghp = "ghp_" + "A".repeat(36);
+  const description = [
+    "Notes",
+    "sample-user wrote this",
+    ghp,
+    "\tswamp_abcdefghijkl",
+    "Bearer abcdefghijklmnop",
+    "built on sample-mac",
+    "someone.else@example.org",
+    "\tSample User",
+  ].join("\n");
+  const reply = JSON.stringify({ description });
+  const out = hide(reply);
+  for (
+    const leak of [
+      "sample-user",
+      ghp,
+      "swamp_abcdefghijkl",
+      "abcdefghijklmnop",
+      "sample-mac",
+      "someone.else",
+      "Sample User",
+    ]
+  ) {
+    assertEquals(out.text.includes(leak), false, leak);
+  }
+  const back = JSON.parse(out.text).description as string;
+  assertEquals(back.split("\n"), [
+    "Notes",
+    "(hidden: account) wrote this",
+    "(hidden: secret)",
+    "\t(hidden: secret)",
+    "(hidden: secret)",
+    "built on (hidden: computer-name)",
+    "(hidden: email)",
+    "\t(hidden: account)",
+  ]);
+});
+
+Deno.test("an author field holding an email is hidden whole", () => {
+  const { hide } = makeHider(CONFIG);
+  const out = hide('{"displayName":"Pub Person pub@example.org"}');
+  assertEquals(out.text, '{"displayName":"(hidden: author)"}');
+  assertEquals(out.hidden, [{ line: 1, kind: "author" }]);
+});
+
+Deno.test("a value after an escaped backslash, slash or quote is still hidden", () => {
+  const { hide } = makeHider(CONFIG);
+  const reply = JSON.stringify({
+    a: "C:\\sample-user\\x",
+    b: '"someone.else@example.org"',
+    c: "x\\Sample User",
+  });
+  const out = hide(reply);
+  for (const leak of ["sample-user", "someone.else", "Sample User"]) {
+    assertEquals(out.text.includes(leak), false, leak);
+  }
+  JSON.parse(out.text);
+});

@@ -1,0 +1,41 @@
+{
+  "criteria": [
+    {
+      "id": "AC1",
+      "tests": [
+        "AC1: a yanked version's answers, signed in and signed out",
+        "AC1: one named version is the only one read and pulled",
+        "AC1: not signed in, the signed-in answers are unknown and the signed-out ones stand",
+        "AC1 (live): a yanked version is listed and readable signed out, and pullable by neither"
+      ]
+    },
+    {
+      "id": "AC2",
+      "tests": [
+        "AC2: every lookup is stored with its exit code or status and its exact reply",
+        "AC2: a reply of 900 KB is stored whole",
+        "a reply with nothing to hide is kept byte for byte"
+      ]
+    },
+    {
+      "id": "AC3",
+      "tests": [
+        "AC3: a signed-out run needs no credential",
+        "AC3: a web lookup is a plain GET with no credential"
+      ]
+    },
+    {
+      "id": "AC4",
+      "tests": [
+        "AC4: no sign-in value, email, path, host or account name is stored or logged",
+        "each kind is hidden and listed with its line",
+        "other token shapes are secrets"
+      ],
+      "manual": {
+        "check": "Ran run() on the fixture registry with a description holding a line break followed by the made-up account name, and another followed by a ghp_ token: both were in the returned result, not hidden",
+        "by": "independent reviewer",
+        "passed": false
+      }
+    }
+  ]
+}

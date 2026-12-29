@@ -29,8 +29,8 @@ of caller answers it, or the lookup failed (the result says which).
   `swamp auth whoami`, then for each extension `swamp extension search`,
   `swamp extension info`, `swamp extension visibility` (reading only) and, for
   each version, `swamp extension pull NAME@VERSION` into a throwaway folder of
-  its own. The sign-in stays with those swamp processes: the package never reads
-  it, shows it or stores it.
+  its own. The sign-in goes only to those swamp processes: the package reads a
+  sign-in value only to hide it, and never shows or stores it.
 - **Signed out** uses no credential at all. swamp refuses to run signed out, so
   the package asks the registry's public web API at
   `https://swamp-club.com/api/v1/extensions/` the way a stranger would: the
@@ -47,9 +47,11 @@ signed-out checksum lookup never counts. Nothing else on the registry changes.
 
 ## Run it
 
-You need swamp signed in on this computer for the signed-in half; without a
-sign-in, the signed-out half still runs and the signed-in answers say why they
-are `unknown`.
+swamp needs a sign-in to run anything, this workflow included, so sign in first
+(`swamp auth login`); signed out, `swamp workflow run` itself refuses. If the
+swamp commands the package starts can't say who is signed in (a sign-in that ran
+out during the run, say), the signed-out half still runs, and the signed-in
+answers are `unknown`, with the reason in `signedIn.failure`.
 
 Create the model instance the workflow runs, once:
 
@@ -67,8 +69,8 @@ swamp workflow run @puddleworks/registry-exposure \
   --input extensions='\@puddleworks/repo-inventory@2026.12.22.1, @puddleworks/repo-inventory@2026.12.11.1'
 ```
 
-Start the value with `\@`, in single quotes: swamp reads an `--input` value
-that starts with `@` as the name of a file to read it from.
+Start the value with `\@`, in single quotes: swamp reads an `--input` value that
+starts with `@` as the name of a file to read it from.
 
 ### Limits
 

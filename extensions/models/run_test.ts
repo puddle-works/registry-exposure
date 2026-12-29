@@ -724,3 +724,123 @@ Deno.test("the run method stores one result with the arguments, the time and the
     s.restore();
   }
 });
+
+Deno.test("AC4: values after a JSON-escaped line break are hidden in stored replies", async () => {
+  const ghp = "ghp_" + "A".repeat(36);
+  const s = setUp({
+    extensions: [{
+      ...WIDGET,
+      description:
+        `Notes\n${ACCOUNT.username} wrote this\n${ghp}\n\tsample-mac`,
+    }],
+  });
+  try {
+    const body = await run({ extensions: "@example/widget@2026.01.03.1" }, {});
+    const stored = JSON.stringify(body);
+    for (const leak of [ACCOUNT.username, ghp, "sample-mac"]) {
+      assertEquals(stored.includes(leak), false, leak);
+    }
+    for (const l of body.items[0].lookups) {
+      if (l.httpStatus === 200) JSON.parse(l.body!);
+      if (l.exitCode === 0 && l.kind !== "pull-check") JSON.parse(l.stdout!);
+    }
+  } finally {
+    s.restore();
+  }
+});
+
+Deno.test("a yank reason with failure words still reads as yanked, pullable no", async () => {
+  const s = setUp({
+    extensions: [{
+      name: "@example/widget",
+      versions: [
+        {
+          version: "2026.01.01.1",
+          yankReason: "fetch failed in CI (HTTP 503)",
+        },
+        { version: "2026.01.02.1" },
+      ],
+    }],
+  });
+  try {
+    const body = await run({ extensions: "@example/widget@2026.01.01.1" }, {});
+    const v = body.items[0].versions[0];
+    assertEquals(v.yanked, "yes");
+    assertEquals(v.signedIn.pullable, "no");
+    assertEquals(v.signedOut.pullable, "no");
+    assertEquals(body.failures, []);
+  } finally {
+    s.restore();
+  }
+});
+
+Deno.test("an empty version page short of its total leaves listed unknown", async () => {
+  const s = setUp({
+    web: (url) =>
+      url.includes("/versions?")
+        ? {
+          status: 200,
+          body: JSON.stringify({
+            versions: [],
+            meta: { total: 3, page: 1, perPage: 100 },
+          }),
+        }
+        : undefined,
+  });
+  try {
+    const body = await run({ extensions: "@example/widget@2026.01.02.1" }, {});
+    assertEquals(body.items[0].versions[0].signedOut.listed, "unknown");
+  } finally {
+    s.restore();
+  }
+});
+
+Deno.test("a checksum that says yanked makes the version yanked, whatever the version read says", async () => {
+  const s = setUp({
+    web: (url) =>
+      url.endsWith("@2026.01.01.1")
+        ? {
+          status: 200,
+          body: JSON.stringify({
+            name: "@example/widget",
+            version: {
+              version: "2026.01.01.1",
+              yankedAt: null,
+              yankReason: null,
+            },
+          }),
+        }
+        : url.includes("/versions?")
+        ? {
+          status: 200,
+          body: JSON.stringify({
+            versions: [],
+            meta: { total: 0, page: 1, perPage: 100 },
+          }),
+        }
+        : undefined,
+  });
+  try {
+    const body = await run({ extensions: "@example/widget@2026.01.01.1" }, {});
+    const v = body.items[0].versions[0];
+    assertEquals(v.yanked, "yes");
+    assertEquals(v.yankReason, "Superseded by 2026.01.03.1");
+  } finally {
+    s.restore();
+  }
+});
+
+Deno.test("an error making the throwaway folder is thrown hidden", async () => {
+  const s = setUp();
+  io.makeTempDir = () =>
+    Promise.reject(new Error(`could not make a folder in ${SAMPLE_HOME}/tmp`));
+  try {
+    const e = await assertRejects(
+      () => run({ extensions: "@example/widget" }, {}),
+      Error,
+    );
+    assertEquals(e.message.includes(SAMPLE_HOME), false, e.message);
+  } finally {
+    s.restore();
+  }
+});

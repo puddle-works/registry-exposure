@@ -4,7 +4,9 @@
  * its line, and everything else in the reply is kept exactly as received.
  *
  * Matches are found on the text as received, every rule at once; where two
- * overlap, the rule listed first wins. A value or word shorter than three
+ * overlap, the rule listed first wins; the author rule is first, so an author
+ * value is hidden whole. A word may start just after a JSON escape such as
+ * `\n`, as in a description of several lines. A value or word shorter than three
  * characters is never hidden, so a HOME of `/` hides nothing. An account word
  * the person typed as a collective or a name part is left as typed, so no
  * marker stands in for a typed name.
@@ -64,6 +66,13 @@ interface Span {
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 const MIN = 3;
 
+/**
+ * The start of a word: not after a letter, digit or `_`, or just after a JSON
+ * escape such as `\n`, `\t`, `\\` or `\"`, which is not part of the word.
+ */
+const START = String
+  .raw`(?:(?<![A-Za-z0-9_\\])|(?<=\\[nrtbf\\/"])|(?<=\\u[0-9A-Fa-f]{4}))`;
+
 /** Literal values, as they are and as JSON writes them inside a string. */
 function literals(values: string[]): string[] {
   const out = new Set<string>();
@@ -92,7 +101,7 @@ function wordRule(kind: HideKind, words: string[], flags = "gi"): Rule | null {
   return {
     kind,
     re: new RegExp(
-      `(?<![A-Za-z0-9_])(?:${ws.map(escape).join("|")})(?![A-Za-z0-9_])`,
+      `${START}(?:${ws.map(escape).join("|")})(?![A-Za-z0-9_])`,
       flags,
     ),
   };
@@ -115,6 +124,12 @@ export function makeHider(cfg: HideConfig): Hider {
     return t.startsWith("/var/") ? [t, `/private${t}`] : [t];
   });
   const rules: Rule[] = [
+    // First: an author value is hidden whole, whatever else it holds.
+    {
+      kind: "author",
+      re: /("(?:username|displayName)"\s*:\s*")((?:[^"\\]|\\.)+)(")/g,
+      group: 2,
+    },
     literalRule("secret", cfg.secrets),
     literalRule("temporary-folder", dirs),
     {
@@ -129,8 +144,12 @@ export function makeHider(cfg: HideConfig): Hider {
     },
     {
       kind: "secret",
-      re:
-        /\bBearer\s+[A-Za-z0-9._~+\/=-]{8,}|\bswamp_[A-Za-z0-9_]{8,}|\bghp_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
+      re: new RegExp(
+        START +
+          String
+            .raw`(?:Bearer\s+[A-Za-z0-9._~+\/=-]{8,}|swamp_[A-Za-z0-9_]{8,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})`,
+        "g",
+      ),
     },
     {
       kind: "signature",
@@ -141,12 +160,7 @@ export function makeHider(cfg: HideConfig): Hider {
     {
       kind: "email",
       re:
-        /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9-])/g,
-    },
-    {
-      kind: "author",
-      re: /("(?:username|displayName)"\s*:\s*")((?:[^"\\]|\\.)+)(")/g,
-      group: 2,
+        /(?:(?<![A-Za-z0-9._%+\\-])|(?<=\\[nrtbf\\/"]))[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9-])/g,
     },
     wordRule("account", account),
     wordRule("computer-name", cfg.hostnames),

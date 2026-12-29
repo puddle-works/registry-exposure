@@ -26,6 +26,7 @@ Deno.test("the README says what it is for, how it asks and what it never does", 
       "never asks for a download",
       "`unknown`",
       "(hidden: KIND)",
+      "swamp needs a sign-in to run anything, this workflow included",
     ]
   ) {
     assertEquals(FLAT.includes(text), true, text);

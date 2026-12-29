@@ -278,6 +278,20 @@ const okOf = (r: Reading | null | undefined): Answer3 =>
 async function probe(args: RunArgs, hidden: { text: (s: string) => string }) {
   const wanted = parseExtensions(args.extensions);
   const env = io.env();
+  const host = io.hostname();
+  const early = {
+    secrets: [env.SWAMP_API_KEY, env.SWAMP_SIGNIN_TOKEN].filter(
+      (s): s is string => typeof s === "string",
+    ),
+    keepWords: typedWords(wanted),
+    homes: env.HOME ? [env.HOME] : [],
+    hostnames: host ? [host, host.split(".")[0]] : [],
+  };
+  hidden.text = makeHider({
+    ...early,
+    accountWords: [],
+    tempDirs: env.TMPDIR ? [env.TMPDIR] : [],
+  }).hideText;
   const dir = await io.makeTempDir();
   try {
     if (Deno.build.os !== "windows") await Deno.chmod(dir, 0o700);
@@ -286,21 +300,16 @@ async function probe(args: RunArgs, hidden: { text: (s: string) => string }) {
       real = await Deno.realPath(dir);
     } catch { /* the folder as made */ }
     const swampEnv = childEnv(env, io.cwd(), dir);
-    const secrets = [env.SWAMP_API_KEY, env.SWAMP_SIGNIN_TOKEN].filter(
-      (s): s is string => typeof s === "string",
-    );
+    const secrets = [...early.secrets];
     if (swampEnv.SWAMP_API_KEY_FILE) {
       try {
         secrets.push(await io.readTextFile(swampEnv.SWAMP_API_KEY_FILE));
       } catch { /* swamp says what is wrong with it */ }
     }
-    const host = io.hostname();
     const base = {
+      ...early,
       secrets,
-      keepWords: typedWords(wanted),
-      homes: env.HOME ? [env.HOME] : [],
       tempDirs: [dir, real, env.TMPDIR ?? ""].filter((d) => d !== ""),
-      hostnames: host ? [host, host.split(".")[0]] : [],
     };
     let hider = makeHider({ ...base, accountWords: [] });
     hidden.text = hider.hideText;
@@ -434,8 +443,12 @@ async function probe(args: RunArgs, hidden: { text: (s: string) => string }) {
         const found = name !== null &&
           // deno-lint-ignore no-explicit-any
           rows.some((x: any) => x?.name === name);
-        if (rows.length >= total || r.json[key].length === 0 || found) {
+        if (rows.length >= total || found) {
           return { complete: true, absent: false, rows };
+        }
+        // An empty page short of its total: the rest can't be read.
+        if (r.json[key].length === 0) {
+          return { complete: false, absent: false, rows };
         }
       }
       return { complete: false, absent: false, rows };
@@ -574,22 +587,33 @@ function answersFor(s: State, hideText: (t: string) => string): Item {
     const sum = s.outChecksum.get(v);
     const pull = s.inPull.get(v);
     const row = listRows.get(v);
-    let yanked: Answer3 = null;
-    let reason: string | null = null;
+    // Yanked if any lookup says so; not yanked only if one that would say
+    // says it isn't and none says it is.
+    const says: Array<{ yanked: boolean; reason: string | null }> = [];
     if (read?.state === "ok") {
-      yanked = read.json.version.yankedAt != null;
-      reason = read.json.version.yankReason ?? null;
-    } else if (row) {
-      yanked = row.yankedAt != null;
-      reason = row.yankReason ?? null;
-    } else if (sum?.state === "absent" && sum.yanked != null) {
-      yanked = true;
-      reason = sum.yanked || null;
-    } else if (pull?.state === "absent" && pull.yanked != null) {
-      yanked = true;
-      reason = pull.yanked || null;
+      says.push({
+        yanked: read.json.version.yankedAt != null,
+        reason: read.json.version.yankReason ?? null,
+      });
     }
-    if (yanked === false) reason = null;
+    if (row) {
+      says.push({
+        yanked: row.yankedAt != null,
+        reason: row.yankReason ?? null,
+      });
+    }
+    for (const r of [sum, pull]) {
+      if (r?.state === "absent" && r.yanked != null) {
+        says.push({ yanked: true, reason: r.yanked || null });
+      }
+    }
+    const yes = says.filter((x) => x.yanked);
+    const yanked: Answer3 = yes.length > 0
+      ? true
+      : says.length > 0
+      ? false
+      : null;
+    const reason = yes.find((x) => x.reason)?.reason ?? null;
     let outListed: Answer3 = null;
     if (s.outVersions?.absent) outListed = false;
     else if (row) outListed = true;
