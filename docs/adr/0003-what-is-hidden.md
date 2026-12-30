@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted, 2026-12-29 (the owner's choice 793-2 A).
+Superseded by [0005](0005-store-only-safe-fields.md), 2026-12-30 (spec version
+2). Accepted, 2026-12-29 (the owner's choice 793-2 A). Its text is kept as it
+was.
 
 ## Context
 

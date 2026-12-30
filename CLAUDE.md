@@ -84,11 +84,11 @@ It holds one puddle: one extension with one bounded purpose.
 Probe registry replies and exposure. Built by puddleworks-factory from the app spec `registry-exposure`;
 the specification below was agreed before it was handed over.
 
-Spec: [where it was agreed](http://127.0.0.1:3002/requests/26abf660-efbd-41ad-b405-450e31fa6643), version 1, hash `ef070f88b117c1d225bf1b29d048a430e4cf90df1c8bc8697ff279ac75b1bac0`.
+Spec: [where it was agreed](http://127.0.0.1:3002/requests/26abf660-efbd-41ad-b405-450e31fa6643), version 2, hash `941e7ba2d8194b298a85ad52f57ee1804e48e7526207d6118369eab693fba692`.
 
 ## Bounded purpose
 
-For a list of swamp extensions, each optionally with versions, run read-only registry lookups (search, info, version listing and a pull check) once as the signed-in swamp user on this computer and once signed out with no credential, store each lookup's reply and exit code, and report for each version whether each kind of caller can still list, read or pull it; it yanks, publishes and changes nothing, and pull checks use a throwaway folder that is always deleted.
+For a list of swamp extensions, each optionally with versions, run read-only registry lookups (search, info, version listing and a pull check) once as the signed-in swamp user on this computer and once signed out with no credential, store for each lookup only its kind, the caller, the extension and version asked about, the exit code and an outcome from a fixed list, never reply text, and report for each version whether each kind of caller can still list, read or pull it; it yanks, publishes and changes nothing, and pull checks use a throwaway folder that is always deleted.
 
 ## Inputs (the run form)
 
@@ -100,12 +100,13 @@ None.
 
 ## Output
 
-One dated result stored per run. For each extension: every lookup made, with the caller (signed in or signed out), what was asked, the exit code or HTTP status and the reply as the registry gave it, with only secrets, the download link's signature, email addresses, home-folder paths, this computer's name, the signed-in account's own names and author names replaced by a marked placeholder, each replacement listed by where it was. Then one line per version: whether it is yanked, and for each kind of caller whether it is listed, readable and pullable (yes, no, or unknown where no lookup for that caller answers it), with the version's yank reason when there is one. Counts of extensions, versions and lookups, and any lookup that failed for a reason other than the answer itself (swamp not signed in, the registry unreachable, a time-out).
+One dated result stored per run. For each extension: whether it is yanked or deprecated, signed in and signed out whether it is listed and readable, and every lookup made, as its kind, the caller (signed in or signed out), the extension and version asked about, the exit code, an outcome (found, not found, denied, yanked, deprecated, error) and, for a failed one, an error category (not found, denied, network, timeout, other); no reply text. Then one line per version: whether it is yanked or deprecated (deprecation is the extension's), and for each kind of caller whether it is listed, readable and pullable (yes, no, or unknown where no lookup for that caller answers it). A name or version that does not match the registry's pattern is stored as (other name). Counts of extensions, versions and lookups, and the failed lookups with their categories.
 
 ## Out of scope
 
 - Yanking, publishing or changing visibility
 - Installing anything into a real swamp repo; pull checks use a throwaway folder
+- Storing any reply, error message or command output as text, whole or in part; the raw reply is held in memory only for the run and discarded
 
 Anything on this list, or anything beyond the purpose above, needs a new
 spec. Do not add it here, and do not add permissions or secrets the

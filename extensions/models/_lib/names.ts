@@ -110,15 +110,3 @@ export function checkVersionCount(total: number): void {
     );
   }
 }
-
-/** Every collective and name part the person typed, in lower case. */
-export function typedWords(wanted: Wanted[]): string[] {
-  const words: string[] = [];
-  for (const w of wanted) {
-    for (const word of [w.collective, ...w.parts]) {
-      const l = word.toLowerCase();
-      if (!words.includes(l)) words.push(l);
-    }
-  }
-  return words;
-}

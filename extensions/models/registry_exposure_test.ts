@@ -15,8 +15,11 @@ import {
   RunArgsSchema,
 } from "./registry_exposure.ts";
 
-/** Values for the required inputs. */
-const REQUIRED = { extensions: "example" };
+/**
+ * Values for the required inputs. A valid name: the run method refuses to
+ * store any other text (ADR 0005).
+ */
+const REQUIRED = { extensions: "@example/widget" };
 
 /**
  * Placeholders that only need to pass the schema: these tests stub `run`.
@@ -60,7 +63,7 @@ Deno.test("run writes one result resource with the arguments it ran with", async
   using runStub = stub(behaviour, "run", () =>
     Promise.resolve({
       registry: "https://swamp-club.com",
-      signedIn: { available: false, failure: null },
+      signedIn: { available: false, error: null },
       items: [],
       counts: { extensions: 0, versions: 0, lookups: 0, failedLookups: 0 },
       failures: [],

@@ -10,7 +10,6 @@ import {
   InputError,
   MAX_VERSIONS,
   parseExtensions,
-  typedWords,
 } from "./_lib/names.ts";
 
 Deno.test("a bare name means every version", () => {
@@ -147,11 +146,4 @@ Deno.test("the version cap counts after expansion and names the count", () => {
   const e = assertThrows(() => checkVersionCount(112), InputError);
   assertEquals(e.message.includes("112"), true);
   assertEquals(e.message.includes("@collective/name@VERSION"), true);
-});
-
-Deno.test("typed words are each collective and name part, lower case", () => {
-  assertEquals(
-    typedWords(parseExtensions("@example/widget @swamp/aws/agentregistry")),
-    ["example", "widget", "swamp", "aws", "agentregistry"],
-  );
 });

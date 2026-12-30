@@ -3,20 +3,22 @@
 For a list of swamp extensions, each optionally with versions, run read-only
 registry lookups (search, info, version listing and a pull check) once as the
 signed-in swamp user on this computer and once signed out with no credential,
-store each lookup's reply and exit code, and report for each version whether
-each kind of caller can still list, read or pull it; it yanks, publishes and
-changes nothing, and pull checks use a throwaway folder that is always deleted.
+store for each lookup only its kind, the caller, the extension and version asked
+about, the exit code and an outcome from a fixed list, never reply text, and
+report for each version whether each kind of caller can still list, read or pull
+it; it yanks, publishes and changes nothing, and pull checks use a throwaway
+folder that is always deleted.
 
 ## What it is for
 
 After you yank a version, change an extension's visibility or publish a new
 release, you want to know what the registry still shows, and to whom: can
 someone still find the old version, read it, or pull it? Signed in, you see more
-than a stranger does. This package asks the registry both ways, keeps every
-reply, and gives one line per version:
+than a stranger does. This package asks the registry both ways, keeps what each
+lookup found (never the reply itself), and gives one line per version:
 
 ```text
-@puddleworks/repo-inventory 2026.12.22.1 yanked: signed in listed unknown, readable unknown, pullable no; signed out listed yes, readable yes, pullable no.
+@puddleworks/repo-inventory 2026.12.22.1 yanked, not deprecated: signed in listed unknown, readable unknown, pullable no; signed out listed yes, readable yes, pullable no.
 ```
 
 Each answer is `yes`, `no` or `unknown`. `unknown` means no lookup for that kind
@@ -26,11 +28,11 @@ of caller answers it, or the lookup failed (the result says which).
 
 - **Signed in** is swamp itself, with the sign-in already on this computer
   (`swamp auth login`, or `SWAMP_API_KEY` with `SWAMP_SIGNIN_TOKEN`). It runs
-  `swamp auth whoami`, then for each extension `swamp extension search`,
-  `swamp extension info`, `swamp extension visibility` (reading only) and, for
-  each version, `swamp extension pull NAME@VERSION` into a throwaway folder of
-  its own. The sign-in goes only to those swamp processes: the package reads a
-  sign-in value only to hide it, and never shows or stores it.
+  `swamp auth whoami` (only to know it is signed in), then for each extension
+  `swamp extension search` and `swamp extension info` and, for each version,
+  `swamp extension pull NAME@VERSION` into a throwaway folder of its own. The
+  sign-in goes only to those swamp processes: the package never reads, shows or
+  stores it.
 - **Signed out** uses no credential at all. swamp refuses to run signed out, so
   the package asks the registry's public web API at
   `https://swamp-club.com/api/v1/extensions/` the way a stranger would: the
@@ -51,7 +53,7 @@ swamp needs a sign-in to run anything, this workflow included, so sign in first
 (`swamp auth login`); signed out, `swamp workflow run` itself refuses. If the
 swamp commands the package starts can't say who is signed in (a sign-in that ran
 out during the run, say), the signed-out half still runs, and the signed-in
-answers are `unknown`, with the reason in `signedIn.failure`.
+answers are `unknown`, with the category in `signedIn.error`.
 
 Create the model instance the workflow runs, once:
 
@@ -89,41 +91,53 @@ swamp data query 'behavior("registry-exposure-model") && name == "result"' --sel
 
 The result holds:
 
-- `summary`: one line per version, as above.
-- `items[]`: per extension, `extension` (listed, readable and visibility signed
-  in; listed, readable and private signed out), `versions[]` (yanked, the yank
-  reason, and listed, readable and pullable for each kind of caller) and
-  `lookups[]`: every lookup made, with the caller, what was asked (`asked`), the
-  exit code (swamp) or HTTP status (web), and the reply as the registry gave it
-  (`stdout` and `stderr`, or `body`).
-- `signedIn`: whether the signed-in half ran, and if not, why.
-- `counts` and `failures`: every lookup that failed for a reason other than the
-  answer itself (not signed in, the registry unreachable or asking for fewer
-  requests, a time-out, a reply that isn't an answer).
+- `summary`: one line per version, as above; for an extension with no versions
+  found, one line for the extension.
+- `items[]`: per extension, `extension` (whether it is yanked or deprecated, and
+  listed and readable signed in and signed out), `versions[]` (yanked,
+  deprecated, and listed, readable and pullable for each kind of caller) and
+  `lookups[]`: every lookup made.
+- `signedIn`: whether the signed-in half ran, and if not, the error category.
+- `counts` and `failures`: every lookup that failed, with its category.
 
-**What `(hidden: …)` means.** Replies are kept whole, but these parts are
-replaced by `(hidden: KIND)`, and each lookup's `hidden` list says where
-(`stdout`, `stderr` or `body`, and the line): `secret` (a sign-in value or
-anything shaped like a token), `signature` (a signed link's signature), `email`,
-`account` (the signed-in account's own names), `author` (every author username
-and display name), `home-folder`, `temporary-folder` and `computer-name`. Names
-you typed in `extensions` are kept as you typed them, in the replies too, even
-when one is or holds the signed-in account's name. If swamp can't say who it is
-signed in as, the signed-in half doesn't run, and the account's names can't be
-hidden in the signed-out replies (every other kind still is).
+**Each lookup** holds only `caller` (`signed-in` or `signed-out`), `kind`
+(`search`, `info`, `versions`, `version` or `pull-check`), `extension` and
+`version` (what was asked about), `exitCode` (swamp's; `null` for the web
+lookups), `outcome` and `error`. No reply text is kept: each reply is read in
+memory into these fields and dropped, so no email, path, account name, token or
+any other text from the registry or from swamp can be stored or shown.
+
+- `outcome` is one of `found`, `not found`, `denied`, `yanked`, `deprecated` or
+  `error`.
+- `error` is `null` unless the lookup failed. Then it is one of: `denied` (swamp
+  isn't signed in, or the registry refused this caller with a 401 or 403),
+  `timeout` (no answer in time), `network` (the registry could not be reached),
+  `not found` (a 404 where an answer was due) or `other` (anything else: swamp
+  not on the PATH, swamp unable to say who is signed in, the registry asking for
+  fewer requests or answering with a server error, a reply that isn't an
+  answer). A denied lookup's answers are `unknown`, never `no`.
+
+**`(other name)`.** A version the registry lists, or names as the latest, that
+isn't swamp's YYYY.MM.DD.MICRO form is stored as `(other name)`, one row for
+each different one, and is never looked up (its text can't go into a command or
+a link); it doesn't count to the 50 versions.
+
+**Deprecation is the extension's.** The registry deprecates a whole extension,
+not one version, so each version shows its extension's `deprecated`. A version
+is yanked if it was yanked itself or its whole extension was.
 
 ## What it never does
 
-- It never yanks, unyanks, deprecates, publishes, pushes or changes visibility
-  (`swamp extension visibility` is run without `--set`).
+- It never yanks, unyanks, deprecates, publishes, pushes or changes visibility.
 - It never installs anything into a real swamp repo: each pull goes into a
   folder holding only a `.swamp.yaml`, inside a temporary folder that is deleted
   after every run, whatever happens. It never runs `swamp repo init`, so your
   list of workspaces is not touched.
 - It never sends a credential to the registry's web API, never asks for a
   download, and never calls a model.
-- It never shows or stores the sign-in, an email address, a home-folder path,
-  this computer's name or the signed-in account's names.
+- It never shows or stores any text from a reply or an error: not the sign-in,
+  an email address, a home-folder path, this computer's name, the signed-in
+  account's names, or anything else the registry or swamp said.
 
 ## For the builder
 
@@ -131,8 +145,8 @@ Built by puddleworks-factory from the app spec `registry-exposure`. See
 `CLAUDE.md` for the bounded purpose and what is out of scope, and `docs/adr/`
 for the decisions.
 
-Spec: version 1, hash
-`ef070f88b117c1d225bf1b29d048a430e4cf90df1c8bc8697ff279ac75b1bac0`.
+Spec: version 2, hash
+`941e7ba2d8194b298a85ad52f57ee1804e48e7526207d6118369eab693fba692`.
 
 - Extension: `@puddleworks/registry-exposure` in
   `extensions/models/registry_exposure.ts`
@@ -145,7 +159,7 @@ Test it:
 ```bash
 DENO=$(swamp doctor extensions --json | jq -r '.denoPath')
 $DENO check extensions/models/registry_exposure.ts
-$DENO test --allow-read --allow-write --allow-run --allow-env --allow-net --allow-sys=hostname extensions/models/
+$DENO test --allow-read --allow-write --allow-run --allow-env --allow-net extensions/models/
 ```
 
 One test asks the live registry about a yanked version (it counts nothing). It

@@ -4,8 +4,8 @@
  * reads a credential, it only passes swamp's own sign-in variables on.
  *
  * The only commands run are `auth whoami`, `extension search`,
- * `extension info`, `extension visibility` (never `--set`) and
- * `extension pull` into a folder inside the throwaway folder.
+ * `extension info` and `extension pull` into a folder inside the throwaway
+ * folder.
  *
  * @module
  */
@@ -63,7 +63,7 @@ const COMMON = ["--json", "--no-telemetry"];
 
 /** The arguments of each command, exactly. */
 export const commands = {
-  /** Who swamp is signed in as; read only for the names to hide. */
+  /** Whether swamp is signed in; nothing of its reply is kept. */
   whoami: (): string[] => ["auth", "whoami", ...COMMON],
   /** One page of a search for a name's last part, within its collective. */
   search: (shortName: string, collective: string, page: number): string[] => [
@@ -79,13 +79,6 @@ export const commands = {
   ],
   /** The extension. */
   info: (name: string): string[] => ["extension", "info", name, ...COMMON],
-  /** Who can see it; read only, never `--set`. */
-  visibility: (name: string): string[] => [
-    "extension",
-    "visibility",
-    name,
-    ...COMMON,
-  ],
   /** A pull of one version into its own throwaway repo. */
   pull: (name: string, version: string, repoDir: string): string[] => [
     "extension",
@@ -133,7 +126,7 @@ export const realSwamp: RunSwamp = async (args, { cwd, env, timeoutMs }) => {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), timeoutMs);
   try {
-    // swamp-quality-ignore deno-command: the signed-in half is swamp itself (auth whoami, extension search, info, visibility and pull into a throwaway repo); arguments are a list, never a shell line, and the environment is cleared
+    // swamp-quality-ignore deno-command: the signed-in half is swamp itself (auth whoami, extension search, info and pull into a throwaway repo); arguments are a list, never a shell line, and the environment is cleared
     const out = await new Deno.Command("swamp", {
       args,
       cwd,

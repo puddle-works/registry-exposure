@@ -3,10 +3,11 @@
   "kind": "FactoryProfile",
   "extension": "@puddleworks/registry-exposure",
   "home": {
-    "for": "For a list of swamp extensions, each optionally with versions, run read-only registry lookups (search, info, version listing and a pull check) once as the signed-in swamp user on this computer and once signed out with no credential, store each lookup's reply and exit code, and report for each version whether each kind of caller can still list, read or pull it; it yanks, publishes and changes nothing, and pull checks use a throwaway folder that is always deleted.",
+    "for": "For a list of swamp extensions, each optionally with versions, run read-only registry lookups (search, info, version listing and a pull check) once as the signed-in swamp user on this computer and once signed out with no credential, store for each lookup only its kind, the caller, the extension and version asked about, the exit code and an outcome from a fixed list, never reply text, and report for each version whether each kind of caller can still list, read or pull it; it yanks, publishes and changes nothing, and pull checks use a throwaway folder that is always deleted.",
     "never": [
       "Never yanking, publishing or changing visibility",
-      "Never installing anything into a real swamp repo; pull checks use a throwaway folder"
+      "Never installing anything into a real swamp repo; pull checks use a throwaway folder",
+      "Never storing any reply, error message or command output as text, whole or in part; the raw reply is held in memory only for the run and discarded"
     ]
   },
   "methods": [
@@ -31,8 +32,8 @@
       "what": "Reading and checking the extensions input, the 20-extension and 50-version caps"
     },
     {
-      "path": "extensions/models/_lib/hide.ts",
-      "what": "Hiding secrets, signatures, emails, account and author names, paths and the computer's name in anything stored, logged or thrown"
+      "path": "extensions/models/_lib/safe.ts",
+      "what": "What may be stored, shown, logged or thrown: names and versions held to the registry's patterns, the fixed lists, the error categories, the summary lines, and assertSafe, the guard over the whole result"
     },
     {
       "path": "extensions/models/_lib/signed_out.ts",
@@ -44,7 +45,7 @@
     },
     {
       "path": "extensions/models/_lib/summary.ts",
-      "what": "Reading each reply into an answer or a failure kind"
+      "what": "Reading each reply, in memory only, into an answer, absent, yanked or a failure kind"
     }
   ],
   "fixtures": [
@@ -68,7 +69,7 @@
     },
     {
       "id": "INV4",
-      "text": "Only swamp auth whoami, extension search, extension info, extension visibility without --set and extension pull into the throwaway folder run; never yank, push or repo init (only the allowed swamp commands run, each pull into its own new folder)"
+      "text": "Only swamp auth whoami, extension search, extension info and extension pull into the throwaway folder run; never yank, push, visibility or repo init (only the allowed swamp commands run, each pull into its own new folder)"
     },
     {
       "id": "INV5",
@@ -76,7 +77,7 @@
     },
     {
       "id": "INV6",
-      "text": "Every stored, logged or thrown string goes through the hiding, except the person's own input kept as typed (AC4: no sign-in value, email, path, host or account name is stored or logged)"
+      "text": "Nothing stored, logged or thrown is text from a reply: every stored value is a name matching the registry pattern, a version, a number, a yes or no or a value from a fixed list, and the whole result is checked before anything is logged or written (AC4: an email, home paths, host, account name and token in replies are in no stored result or output; AC4: the run method checks the whole result before it logs or writes anything)"
     },
     {
       "id": "INV7",

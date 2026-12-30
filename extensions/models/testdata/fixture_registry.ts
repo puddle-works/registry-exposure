@@ -1,8 +1,11 @@
 /**
  * A fixture registry for the tests: a fake of the registry's web API and of
  * the swamp commands `run` uses, replying in the shapes the live registry and
- * swamp gave on 29 December 2026 (status codes, bodies, exit codes, standard
- * output and standard error). Every value is made up.
+ * swamp gave on 29 and 30 December 2026 (status codes, bodies, exit codes,
+ * standard output and standard error). As live, `yankedAt` and `yankReason`
+ * are on each version row and on a version read's `version` object, and
+ * `deprecatedAt` only at the top level: deprecation is the extension's. Every
+ * value is made up.
  *
  * @module
  */
@@ -24,6 +27,17 @@ export interface FixtureExtension {
   private?: boolean;
   /** Text echoed in its description. */
   description?: string;
+  /** Deprecated, with this reason: `deprecatedAt` set at the top level. */
+  deprecationReason?: string;
+  /** Leave `deprecatedAt` out of every reply. */
+  noDeprecatedField?: boolean;
+  /**
+   * Yanked as a whole, with this reason. How the extension's own lookup
+   * answers then is not seen live: `wholeYank` says which form to give.
+   */
+  yankReason?: string;
+  /** `200`: info answers with a top-level `yankedAt`; `410`: it answers 410 yanked. */
+  wholeYank?: "200" | "410";
 }
 
 /** The signed-in account the fake swamp answers whoami with. */
@@ -115,6 +129,19 @@ export const WHOAMI_NOT_SIGNED_IN: SwampReply = {
   ) + "\n",
 };
 
+/** The top-level yank and deprecation fields of an extension's replies. */
+function topLevel(e: FixtureExtension): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    yankedAt: e.yankReason ? "2026-01-05T00:00:00.000Z" : null,
+    yankReason: e.yankReason ?? null,
+  };
+  if (!e.noDeprecatedField) {
+    out.deprecatedAt = e.deprecationReason ? "2026-01-06T00:00:00.000Z" : null;
+    out.deprecationReason = e.deprecationReason ?? null;
+  }
+  return out;
+}
+
 const json = (status: number, body: unknown): WebReply => ({
   status,
   body: JSON.stringify(body),
@@ -189,13 +216,19 @@ export function fixtureRegistry(opts: FixtureOptions = {}): Fixture {
     }
     const [, , version, tail] = m;
     if (!version && !tail) {
+      if (e.yankReason && e.wholeYank === "410") {
+        return Promise.resolve(json(410, {
+          error: "Extension has been yanked",
+          reason: e.yankReason,
+        }));
+      }
       return Promise.resolve(json(200, {
         id: "00000000-0000-4000-8000-000000000001",
         name: e.name,
         description: e.description ?? `The ${e.name} fixture.`,
         latestVersion: latest(e),
         isPrivate: false,
-        yankedAt: null,
+        ...topLevel(e),
         author,
       }));
     }
@@ -234,8 +267,7 @@ export function fixtureRegistry(opts: FixtureOptions = {}): Fixture {
         yankedAt: v.yankReason ? "2026-01-04T00:00:00.000Z" : null,
         yankReason: v.yankReason ?? null,
       },
-      yankedAt: null,
-      yankReason: null,
+      ...topLevel(e),
       author: null,
     }));
   };
@@ -290,22 +322,7 @@ export function fixtureRegistry(opts: FixtureOptions = {}): Fixture {
         latestVersion: latest(e),
         author,
         pullCount: 3,
-        yankedAt: null,
-      });
-    }
-    if (cmd === "visibility") {
-      if (!e) {
-        return fail(
-          `Extension not found, or not visible to these credentials: ${name}. Check the name and run swamp auth whoami to see which collective you are acting for.`,
-        );
-      }
-      const vis = e.private ? "private" : "public";
-      return ok({
-        name: e.name,
-        before: vis,
-        after: vis,
-        changed: false,
-        dryRun: false,
+        ...topLevel(e),
       });
     }
     if (cmd === "pull") {

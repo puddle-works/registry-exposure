@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted, 2026-12-29.
+Accepted, 2026-12-29; yanked, deprecated and denied added 2026-12-30 (spec
+version 2).
 
 ## Context
 
@@ -28,6 +29,25 @@ latest.
   a `no`. Not signed in, no swamp, or a whoami that fails stops the signed-in
   half; the registry unreachable on the first request, or asking for fewer
   requests, stops the signed-out half. Lookups not made are not stored.
+- Yanked and deprecated, for the extension and each version: any source that
+  says yes wins; `no` needs a source where the field was there and empty;
+  otherwise `unknown` (a missing field is never `no`). The extension's own
+  `yankedAt` and `deprecatedAt` are the top-level fields of `info` (either
+  caller) and of a version read. A version is yanked when its own `yankedAt`
+  says so, a version read, checksum or pull answers 410 yanked, or the whole
+  extension is yanked.
+- Deprecation is the extension's: the registry has `deprecatedAt` only at the
+  top level, and `swamp extension deprecate` takes an extension, not a version.
+  So every version shows its extension's `deprecated`.
+- Denied (a 401 or 403, or swamp not signed in) is a failure: the answers it
+  would have given are `unknown`, never `no`. The live registry answers 404, not
+  403, for a missing or private extension, so a 403 is more likely a proxy than
+  an answer. A denied page of the version list leaves the list incomplete.
+- A version in the list, or a latest version, that isn't CalVer is one
+  `(other name)` row for each different text; it is never looked up, so only
+  signed-out listed (from the list) and the extension's yanked and deprecated
+  can be known; it doesn't count to the cap, and none is added when the person
+  named versions.
 - At most 20 extensions and 50 versions a run, the versions counted after a bare
   name is expanded; over that, the run is refused before any version is read or
   pulled.

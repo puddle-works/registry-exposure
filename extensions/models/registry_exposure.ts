@@ -4,33 +4,38 @@
  * For a list of swamp extensions, each optionally with versions, run read-only
  * registry lookups (search, info, version listing and a pull check) once as the
  * signed-in swamp user on this computer and once signed out with no credential,
- * store each lookup's reply and exit code, and report for each version whether
- * each kind of caller can still list, read or pull it; it yanks, publishes and
- * changes nothing, and pull checks use a throwaway folder that is always
- * deleted.
+ * store for each lookup only its kind, the caller, the extension and version
+ * asked about, the exit code and an outcome from a fixed list, never reply
+ * text, and report for each version whether each kind of caller can still
+ * list, read or pull it; it yanks, publishes and changes nothing, and pull
+ * checks use a throwaway folder that is always deleted.
  *
- * Output: One dated result stored per run. For each extension: every lookup
- * made, with the caller (signed in or signed out), what was asked, the exit
- * code or HTTP status and the reply as the registry gave it, with only secrets,
- * the download link's signature, email addresses, home-folder paths, this
- * computer's name, the signed-in account's own names and author names replaced
- * by a marked placeholder, each replacement listed by where it was. Then one
- * line per version: whether it is yanked, and for each kind of caller whether
- * it is listed, readable and pullable (yes, no, or unknown where no lookup for
- * that caller answers it), with the version's yank reason when there is one.
- * Counts of extensions, versions and lookups, and any lookup that failed for a
- * reason other than the answer itself (swamp not signed in, the registry
- * unreachable, a time-out).
+ * Output: One dated result stored per run. For each extension: whether it is
+ * yanked or deprecated, signed in and signed out whether it is listed and
+ * readable, and every lookup made, as its kind, the caller (signed in or signed
+ * out), the extension and version asked about, the exit code, an outcome
+ * (found, not found, denied, yanked, deprecated, error) and, for a failed one,
+ * an error category (not found, denied, network, timeout, other); no reply
+ * text. Then one line per version: whether it is yanked or deprecated
+ * (deprecation is the extension's), and for each kind of caller whether it is
+ * listed, readable and pullable (yes, no, or unknown where no lookup for that
+ * caller answers it). A name or version that does not match the registry's
+ * pattern is stored as (other name). Counts of extensions, versions and
+ * lookups, and the failed lookups with their categories.
  *
  * Out of scope:
  * - Yanking, publishing or changing visibility
  * - Installing anything into a real swamp repo; pull checks use a throwaway
  * folder
+ * - Storing any reply, error message or command output as text, whole or in
+ * part; the raw reply is held in memory only for the run and discarded
  *
  * The signed-in half is swamp itself, with this computer's own sign-in; swamp
  * refuses to run signed out, so the signed-out half asks the registry's public
  * web API with no credential. A pull check of a version that can be pulled
  * adds 1 to its pull count on the registry (793-1 A); nothing else changes.
+ * Each reply is read in memory into the fixed fields below and dropped; every
+ * stored, logged or thrown value is checked by `assertSafe` (ADR 0005).
  *
  * @module
  */
@@ -39,17 +44,10 @@ import {
   checkVersionCount,
   InputError,
   parseExtensions,
-  typedWords,
   VERSION,
   type Wanted,
 } from "./_lib/names.ts";
-import { type HiddenAt, makeHider } from "./_lib/hide.ts";
-import {
-  type FetchRegistry,
-  realFetch,
-  REGISTRY,
-  urls,
-} from "./_lib/signed_out.ts";
+import { type FetchRegistry, realFetch, urls } from "./_lib/signed_out.ts";
 import {
   childEnv,
   commands,
@@ -58,133 +56,118 @@ import {
 } from "./_lib/signed_in.ts";
 import {
   answer,
-  type FailureKind,
   type LookupKind,
   newestFirst,
   type Reading,
   readSwamp,
   readWeb,
   readWhoami,
-  REASONS,
 } from "./_lib/summary.ts";
+import {
+  ANSWERS,
+  assertSafe,
+  CALLERS,
+  categoryOf,
+  type ErrorCategory,
+  ERRORS,
+  extensionLine,
+  KINDS,
+  OTHER_NAME,
+  type Outcome,
+  OUTCOMES,
+  REGISTRY_URL,
+  safeName,
+  safeVersion,
+  UnsafeValueError,
+  versionLine,
+} from "./_lib/safe.ts";
 
 /** Settings fixed once per model instance by the builder, not the person running it. */
 export const GlobalArgsSchema = z.object({});
-/** The settings, as the run method receives them. */
+/** Settings, as the method receives them. */
 export type GlobalArgs = z.infer<typeof GlobalArgsSchema>;
 
-/** Arguments for `run` — one per specification input. */
+/** The run method's arguments. */
 export const RunArgsSchema = z.object({
   extensions: z.string().min(1).describe(
     "The extensions to check, separated by commas, spaces or new lines, each as @collective/name, or @collective/name@VERSION to check only that version (repeat the name for more than one). With no version, every version the registry lists is checked, and the latest.",
   ),
 });
-/** The inputs of one run. */
+/** The run method's arguments, as received. */
 export type RunArgs = z.infer<typeof RunArgsSchema>;
 
-const AnswerSchema = z.enum(["yes", "no", "unknown"]);
-const FAILURE_KINDS = Object.keys(REASONS) as [FailureKind, ...FailureKind[]];
-const FailureSchema = z.object({
-  kind: z.enum(FAILURE_KINDS),
-  reason: z.string(),
-});
-const CallerSchema = z.enum(["signed-in", "signed-out"]);
-const LookupKindSchema = z.enum([
-  "search",
-  "info",
-  "visibility",
-  "versions",
-  "version",
-  "pull-check",
-]);
+const AnswerSchema = z.enum(ANSWERS);
+const ErrorSchema = z.enum(ERRORS);
+const CallerSchema = z.enum(CALLERS);
+const LookupKindSchema = z.enum(KINDS);
 
-/** One lookup, with its reply as received but for the hidden parts. */
-export const LookupSchema = z.object({
+/** One lookup: its fixed fields, and nothing else from the reply (AC2). */
+export const LookupSchema = z.strictObject({
   caller: CallerSchema,
   kind: LookupKindSchema,
+  extension: z.string(),
   version: z.string().nullable(),
-  asked: z.string(),
   exitCode: z.number().int().nullable(),
-  httpStatus: z.number().int().nullable(),
-  stdout: z.string().nullable(),
-  stderr: z.string().nullable(),
-  body: z.string().nullable(),
-  hidden: z.array(z.object({
-    in: z.enum(["stdout", "stderr", "body"]),
-    line: z.number().int(),
-    kind: z.enum([
-      "secret",
-      "signature",
-      "email",
-      "author",
-      "account",
-      "temporary-folder",
-      "home-folder",
-      "computer-name",
-    ]),
-  })),
-  failure: FailureSchema.nullable(),
+  outcome: z.enum(OUTCOMES),
+  error: ErrorSchema.nullable(),
 });
 /** One lookup. */
 export type Lookup = z.infer<typeof LookupSchema>;
 
-const ThreeSchema = z.object({
+const ThreeSchema = z.strictObject({
   listed: AnswerSchema,
   readable: AnswerSchema,
   pullable: AnswerSchema,
 });
+const TwoSchema = z.strictObject({
+  listed: AnswerSchema,
+  readable: AnswerSchema,
+});
 
-/** The answers for one version. */
-export const VersionSchema = z.object({
+/** One version's answers. */
+export const VersionSchema = z.strictObject({
   version: z.string(),
   yanked: AnswerSchema,
-  yankReason: z.string().nullable(),
+  deprecated: AnswerSchema,
   signedIn: ThreeSchema,
   signedOut: ThreeSchema,
 });
 
-/** One extension: its answers, each version's, and every lookup made. */
-export const ItemSchema = z.object({
+/** One extension's answers and lookups. */
+export const ItemSchema = z.strictObject({
   name: z.string(),
-  extension: z.object({
-    signedIn: z.object({
-      listed: AnswerSchema,
-      readable: AnswerSchema,
-      visibility: z.enum(["public", "private", "not-visible", "unknown"]),
-    }),
-    signedOut: z.object({
-      listed: AnswerSchema,
-      readable: AnswerSchema,
-      private: AnswerSchema,
-    }),
+  extension: z.strictObject({
+    yanked: AnswerSchema,
+    deprecated: AnswerSchema,
+    signedIn: TwoSchema,
+    signedOut: TwoSchema,
   }),
   versions: z.array(VersionSchema),
   lookups: z.array(LookupSchema),
 });
-/** One extension's part of the result. */
+/** One extension's answers and lookups. */
 export type Item = z.infer<typeof ItemSchema>;
 
-/** What `run` returns: the result without its arguments and time. */
-export const BodySchema = z.object({
+/** What `run` returns: the result but for its arguments and time. */
+export const BodySchema = z.strictObject({
   registry: z.string(),
-  signedIn: z.object({
+  signedIn: z.strictObject({
     available: z.boolean(),
-    failure: FailureSchema.nullable(),
+    error: ErrorSchema.nullable(),
   }),
   items: z.array(ItemSchema),
-  counts: z.object({
+  counts: z.strictObject({
     extensions: z.number().int(),
     versions: z.number().int(),
     lookups: z.number().int(),
     failedLookups: z.number().int(),
   }),
-  failures: z.array(z.object({
-    name: z.string(),
+  failures: z.array(z.strictObject({
+    extension: z.string(),
     caller: CallerSchema,
     lookup: LookupKindSchema,
     version: z.string().nullable(),
-    kind: z.enum(FAILURE_KINDS),
-    reason: z.string(),
+    error: ErrorSchema,
   })),
   summary: z.array(z.string()),
 });
@@ -192,18 +175,18 @@ export const BodySchema = z.object({
 export type Body = z.infer<typeof BodySchema>;
 
 /**
- * One run's result. One dated result stored per run. For each extension: every
- * lookup made, with the caller (signed in or signed out), what was asked, the
- * exit code or HTTP status and the reply as the registry gave it, with only
- * secrets, the download link's signature, email addresses, home-folder paths,
- * this computer's name, the signed-in account's own names and author names
- * replaced by a marked placeholder, each replacement listed by where it was.
- * Then one line per version: whether it is yanked, and for each kind of caller
- * whether it is listed, readable and pullable (yes, no, or unknown where no
- * lookup for that caller answers it), with the version's yank reason when there
- * is one. Counts of extensions, versions and lookups, and any lookup that
- * failed for a reason other than the answer itself (swamp not signed in, the
- * registry unreachable, a time-out).
+ * One run's result. One dated result stored per run. For each extension:
+ * whether it is yanked or deprecated, signed in and signed out whether it is
+ * listed and readable, and every lookup made, as its kind, the caller (signed
+ * in or signed out), the extension and version asked about, the exit code, an
+ * outcome (found, not found, denied, yanked, deprecated, error) and, for a
+ * failed one, an error category (not found, denied, network, timeout, other);
+ * no reply text. Then one line per version: whether it is yanked or deprecated
+ * (deprecation is the extension's), and for each kind of caller whether it is
+ * listed, readable and pullable (yes, no, or unknown where no lookup for that
+ * caller answers it). A name or version that does not match the registry's
+ * pattern is stored as (other name). Counts of extensions, versions and
+ * lookups, and the failed lookups with their categories.
  */
 export const ResultSchema = BodySchema.extend({
   args: RunArgsSchema,
@@ -222,19 +205,9 @@ export const io = {
   env: (): Record<string, string> => Deno.env.toObject(),
   /** The folder `run` started in, for relative sign-in paths. */
   cwd: (): string => Deno.cwd(),
-  /** This computer's name, to hide. */
-  hostname: (): string => {
-    try {
-      return Deno.hostname();
-    } catch {
-      return "";
-    }
-  },
   /** Makes the throwaway folder. */
   makeTempDir: (): Promise<string> =>
     Deno.makeTempDir({ prefix: "registry-exposure-" }),
-  /** Reads SWAMP_API_KEY_FILE, only to hide its value. */
-  readTextFile: (path: string): Promise<string> => Deno.readTextFile(path),
   /** The time limit of one swamp command. */
   timeoutMs: 30_000,
   /** The time limit of one pull. */
@@ -244,7 +217,7 @@ export const io = {
 /** The most pages of a search or a version list read. */
 const MAX_PAGES = 5;
 
-/** `true`, `false`, or `null` for no answer. */
+/** `true` yes, `false` no, `null` no answer. */
 type Answer3 = boolean | null;
 
 interface Paged {
@@ -252,6 +225,8 @@ interface Paged {
   complete: boolean;
   /** The extension was not found (a 404). */
   absent: boolean;
+  /** A page answered 410 yanked. */
+  yanked: boolean;
   // deno-lint-ignore no-explicit-any
   rows: any[];
 }
@@ -261,11 +236,12 @@ interface State {
   lookups: Lookup[];
   inSearch: Paged | null;
   inInfo: Reading | null;
-  inVisibility: Reading | null;
   outSearch: Paged | null;
   outInfo: Reading | null;
   outVersions: Paged | null;
   versions: string[];
+  /** For each distinct version text that is not CalVer: whether the list showed it. */
+  others: boolean[];
   outVersion: Map<string, Reading>;
   outChecksum: Map<string, Reading>;
   inPull: Map<string, Reading>;
@@ -275,46 +251,71 @@ interface State {
 const okOf = (r: Reading | null | undefined): Answer3 =>
   !r || r.state === "failure" ? null : r.state === "ok";
 
-async function probe(args: RunArgs, hidden: { text: (s: string) => string }) {
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** A date field: set is yes, there and empty is no, missing is no answer. */
+const dateField = (o: unknown, key: string): Answer3 =>
+  isObj(o) && key in o ? o[key] != null : null;
+
+/** Any yes wins; no needs a source that says no; otherwise unknown. */
+const combine = (...says: Answer3[]): Answer3 =>
+  says.includes(true) ? true : says.includes(false) ? false : null;
+
+/** A lookup's outcome and error category, from what its reply says. */
+function outcomeOf(
+  kind: LookupKind,
+  r: Reading,
+  name: string,
+): { outcome: Outcome; error: ErrorCategory | null } {
+  if (r.state === "failure") {
+    const error = categoryOf(r.kind);
+    return { outcome: error === "denied" ? "denied" : "error", error };
+  }
+  if (r.state === "absent") return { outcome: "not found", error: null };
+  if (r.state === "yanked") return { outcome: "yanked", error: null };
+  const j = r.json;
+  const yankedOrDeprecated = (y: Answer3): Outcome =>
+    y === true
+      ? "yanked"
+      : dateField(j, "deprecatedAt") === true
+      ? "deprecated"
+      : "found";
+  switch (kind) {
+    case "search":
+      return {
+        // deno-lint-ignore no-explicit-any
+        outcome: j.extensions.some((x: any) => x?.name === name)
+          ? "found"
+          : "not found",
+        error: null,
+      };
+    case "info":
+      return {
+        outcome: yankedOrDeprecated(dateField(j, "yankedAt")),
+        error: null,
+      };
+    case "version":
+      return {
+        outcome: yankedOrDeprecated(
+          combine(dateField(j.version, "yankedAt"), dateField(j, "yankedAt")),
+        ),
+        error: null,
+      };
+    default:
+      return { outcome: "found", error: null };
+  }
+}
+
+async function probe(args: RunArgs) {
   const wanted = parseExtensions(args.extensions);
   const env = io.env();
-  const host = io.hostname();
-  const early = {
-    secrets: [env.SWAMP_API_KEY, env.SWAMP_SIGNIN_TOKEN].filter(
-      (s): s is string => typeof s === "string",
-    ),
-    keepWords: [...typedWords(wanted), ...wanted.map((w) => w.name)],
-    homes: env.HOME ? [env.HOME] : [],
-    hostnames: host ? [host, host.split(".")[0]] : [],
-  };
-  hidden.text = makeHider({
-    ...early,
-    accountWords: [],
-    tempDirs: env.TMPDIR ? [env.TMPDIR] : [],
-  }).hideText;
   const dir = await io.makeTempDir();
   try {
     if (Deno.build.os !== "windows") await Deno.chmod(dir, 0o700);
-    let real = dir;
-    try {
-      real = await Deno.realPath(dir);
-    } catch { /* the folder as made */ }
     const swampEnv = childEnv(env, io.cwd(), dir);
-    const secrets = [...early.secrets];
-    if (swampEnv.SWAMP_API_KEY_FILE) {
-      try {
-        secrets.push(await io.readTextFile(swampEnv.SWAMP_API_KEY_FILE));
-      } catch { /* swamp says what is wrong with it */ }
-    }
-    const base = {
-      ...early,
-      secrets,
-      tempDirs: [dir, real, env.TMPDIR ?? ""].filter((d) => d !== ""),
-    };
-    let hider = makeHider({ ...base, accountWords: [] });
-    hidden.text = hider.hideText;
 
-    // whoami: the account's names, held only to hide them.
+    // whoami: only whether swamp is signed in.
     const who = readWhoami(
       await io.runSwamp(commands.whoami(), {
         cwd: dir,
@@ -322,40 +323,30 @@ async function probe(args: RunArgs, hidden: { text: (s: string) => string }) {
         timeoutMs: io.timeoutMs,
       }),
     );
-    let inFailure: { kind: FailureKind; reason: string } | null = null;
-    if ("kind" in who) {
-      inFailure = { kind: who.kind, reason: REASONS[who.kind] };
-    } else {
-      hider = makeHider({ ...base, accountWords: who.words });
-      hidden.text = hider.hideText;
-    }
-    const available = inFailure === null;
+    let inError: ErrorCategory | null = "kind" in who
+      ? categoryOf(who.kind)
+      : null;
+    const available = inError === null;
     let inStopped = !available;
     let outStopped = false;
     let outRequests = 0;
 
     const keep = (
       s: State,
-      lookup: Omit<Lookup, "stdout" | "stderr" | "body" | "hidden">,
-      texts: { stdout?: string; stderr?: string; body?: string },
+      caller: Lookup["caller"],
+      kind: LookupKind,
+      version: string | null,
+      exitCode: number | null,
+      reading: Reading,
     ) => {
-      const out: Lookup = {
-        ...lookup,
-        stdout: null,
-        stderr: null,
-        body: null,
-        hidden: [],
-      };
-      for (const where of ["stdout", "stderr", "body"] as const) {
-        const t = texts[where];
-        if (t === undefined) continue;
-        const h = hider.hide(t);
-        out[where] = h.text;
-        out.hidden.push(
-          ...h.hidden.map((x: HiddenAt) => ({ in: where, ...x })),
-        );
-      }
-      s.lookups.push(out);
+      s.lookups.push({
+        caller,
+        kind,
+        extension: safeName(s.wanted.name),
+        version: version === null ? null : safeVersion(version),
+        exitCode,
+        ...outcomeOf(kind, reading, s.wanted.name),
+      });
     };
 
     const web = async (
@@ -365,24 +356,12 @@ async function probe(args: RunArgs, hidden: { text: (s: string) => string }) {
       url: string,
     ): Promise<Reading | null> => {
       if (outStopped) return null;
-      const reply = await io.fetchRegistry(url);
-      const reading = readWeb(kind, reply);
-      const failure = reading.state === "failure"
-        ? { kind: reading.kind, reason: REASONS[reading.kind] }
-        : null;
-      keep(s, {
-        caller: "signed-out",
-        kind,
-        version,
-        asked: `GET ${url}`,
-        exitCode: null,
-        httpStatus: "status" in reply ? reply.status : null,
-        failure,
-      }, "status" in reply ? { body: reply.body } : {});
+      const reading = readWeb(kind, await io.fetchRegistry(url));
+      keep(s, "signed-out", kind, version, null, reading);
       if (
-        failure &&
-        (failure.kind === "rate-limited" ||
-          (failure.kind === "unreachable" && outRequests === 0))
+        reading.state === "failure" &&
+        (reading.kind === "rate-limited" ||
+          (reading.kind === "unreachable" && outRequests === 0))
       ) {
         outStopped = true;
       }
@@ -404,24 +383,13 @@ async function probe(args: RunArgs, hidden: { text: (s: string) => string }) {
         timeoutMs,
       });
       const reading = readSwamp(kind, reply);
-      const failure = reading.state === "failure"
-        ? { kind: reading.kind, reason: REASONS[reading.kind] }
-        : null;
-      keep(s, {
-        caller: "signed-in",
-        kind,
-        version,
-        asked: `swamp ${argv.join(" ").split(dir).join("(throwaway folder)")}`,
-        exitCode: reply.code,
-        httpStatus: null,
-        failure,
-      }, { stdout: reply.stdout, stderr: reply.stderr });
+      keep(s, "signed-in", kind, version, reply.code, reading);
       if (
-        failure &&
-        (failure.kind === "not-signed-in" || failure.kind === "no-swamp")
+        reading.state === "failure" &&
+        (reading.kind === "not-signed-in" || reading.kind === "no-swamp")
       ) {
         inStopped = true;
-        inFailure ??= failure;
+        inError ??= categoryOf(reading.kind);
       }
       return reading;
     };
@@ -432,26 +400,28 @@ async function probe(args: RunArgs, hidden: { text: (s: string) => string }) {
       name: string | null,
     ): Promise<Paged | null> => {
       const rows: unknown[] = [];
+      const cut = { complete: false, absent: false, yanked: false };
       for (let page = 1; page <= MAX_PAGES; page++) {
         const r = await ask(page);
         if (!r || r.state === "failure") {
-          return page === 1 ? null : { complete: false, absent: false, rows };
+          return page === 1 ? null : { ...cut, rows };
         }
-        if (r.state === "absent") return { complete: true, absent: true, rows };
+        if (r.state === "yanked") return { ...cut, yanked: true, rows };
+        if (r.state === "absent") {
+          return { complete: true, absent: true, yanked: false, rows };
+        }
         rows.push(...r.json[key]);
         const total = r.json.meta.total as number;
         const found = name !== null &&
           // deno-lint-ignore no-explicit-any
           rows.some((x: any) => x?.name === name);
         if (rows.length >= total || found) {
-          return { complete: true, absent: false, rows };
+          return { complete: true, absent: false, yanked: false, rows };
         }
         // An empty page short of its total: the rest can't be read.
-        if (r.json[key].length === 0) {
-          return { complete: false, absent: false, rows };
-        }
+        if (r.json[key].length === 0) return { ...cut, rows };
       }
-      return { complete: false, absent: false, rows };
+      return { ...cut, rows };
     };
 
     const states: State[] = wanted.map((w) => ({
@@ -459,11 +429,11 @@ async function probe(args: RunArgs, hidden: { text: (s: string) => string }) {
       lookups: [],
       inSearch: null,
       inInfo: null,
-      inVisibility: null,
       outSearch: null,
       outInfo: null,
       outVersions: null,
       versions: [],
+      others: [],
       outVersion: new Map(),
       outChecksum: new Map(),
       inPull: new Map(),
@@ -479,12 +449,6 @@ async function probe(args: RunArgs, hidden: { text: (s: string) => string }) {
         name,
       );
       s.inInfo = await swamp(s, "info", null, commands.info(name));
-      s.inVisibility = await swamp(
-        s,
-        "visibility",
-        null,
-        commands.visibility(name),
-      );
       s.outSearch = await paged(
         (p) => web(s, "search", null, urls.search(shortName, collective, p)),
         "extensions",
@@ -498,23 +462,27 @@ async function probe(args: RunArgs, hidden: { text: (s: string) => string }) {
       );
     }
 
-    // Which versions, and the cap, before any version is read or pulled.
+    // Which versions, and the cap, before any version is read or pulled. A
+    // version that isn't CalVer is never looked up: its text can't go into a
+    // URL or a command, and only whether the list showed it is kept.
     for (const s of states) {
       if (s.wanted.versions) {
         s.versions = [...s.wanted.versions];
         continue;
       }
-      const set = new Set<string>();
-      for (const row of s.outVersions?.rows ?? []) {
-        if (typeof row?.version === "string") set.add(row.version);
-      }
+      const good = new Set<string>();
+      const bad = new Map<string, boolean>();
+      const add = (v: unknown, inList: boolean) => {
+        if (typeof v !== "string") return;
+        if (VERSION.test(v)) good.add(v);
+        else bad.set(v, (bad.get(v) ?? false) || inList);
+      };
+      for (const row of s.outVersions?.rows ?? []) add(row?.version, true);
       for (const r of [s.outInfo, s.inInfo]) {
-        if (r?.state === "ok" && typeof r.json.latestVersion === "string") {
-          set.add(r.json.latestVersion);
-        }
+        if (r?.state === "ok") add(r.json.latestVersion, false);
       }
-      s.versions = [...set].filter((v) => VERSION.test(v))
-        .sort(newestFirst);
+      s.versions = [...good].sort(newestFirst);
+      s.others = [...bad.values()];
     }
     checkVersionCount(states.reduce((n, s) => n + s.versions.length, 0));
 
@@ -546,11 +514,7 @@ async function probe(args: RunArgs, hidden: { text: (s: string) => string }) {
       }
     }
 
-    return {
-      states,
-      signedIn: { available, failure: inFailure },
-      hideText: hider.hideText,
-    };
+    return { states, signedIn: { available, error: inError } };
   } finally {
     await Deno.remove(dir, { recursive: true }).catch(() => {});
   }
@@ -568,15 +532,32 @@ function listedBySearch(p: Paged | null, name: string): {
   return { row: null, answer: p.complete ? false : null };
 }
 
-function answersFor(s: State, hideText: (t: string) => string): Item {
+const ok = (r: Reading | null | undefined) =>
+  r?.state === "ok" ? r.json : undefined;
+
+function answersFor(s: State): Item {
   const { name } = s.wanted;
   const inSearch = listedBySearch(s.inSearch, name);
   const outSearch = listedBySearch(s.outSearch, name);
-  const latestIn = s.inInfo?.state === "ok"
-    ? s.inInfo.json.latestVersion
-    : null;
-  const vis = s.inVisibility;
-  const outInfo = s.outInfo;
+  const latestIn = ok(s.inInfo)?.latestVersion ?? null;
+  const reads = [...s.outVersion.values()].map(ok).filter(Boolean);
+
+  // The extension's own yank and deprecation: its top-level fields.
+  const extYanked = combine(
+    dateField(ok(s.inInfo), "yankedAt"),
+    dateField(ok(s.outInfo), "yankedAt"),
+    s.inInfo?.state === "yanked" || s.outInfo?.state === "yanked" ||
+      s.outVersions?.yanked === true
+      ? true
+      : null,
+    ...reads.map((j) => dateField(j, "yankedAt")),
+  );
+  const extDeprecated = combine(
+    dateField(ok(s.inInfo), "deprecatedAt"),
+    dateField(ok(s.outInfo), "deprecatedAt"),
+    ...reads.map((j) => dateField(j, "deprecatedAt")),
+  );
+
   // deno-lint-ignore no-explicit-any
   const listRows = new Map<string, any>();
   for (const row of s.outVersions?.rows ?? []) {
@@ -587,33 +568,12 @@ function answersFor(s: State, hideText: (t: string) => string): Item {
     const sum = s.outChecksum.get(v);
     const pull = s.inPull.get(v);
     const row = listRows.get(v);
-    // Yanked if any lookup says so; not yanked only if one that would say
-    // says it isn't and none says it is.
-    const says: Array<{ yanked: boolean; reason: string | null }> = [];
-    if (read?.state === "ok") {
-      says.push({
-        yanked: read.json.version.yankedAt != null,
-        reason: read.json.version.yankReason ?? null,
-      });
-    }
-    if (row) {
-      says.push({
-        yanked: row.yankedAt != null,
-        reason: row.yankReason ?? null,
-      });
-    }
-    for (const r of [sum, pull]) {
-      if (r?.state === "absent" && r.yanked != null) {
-        says.push({ yanked: true, reason: r.yanked || null });
-      }
-    }
-    const yes = says.filter((x) => x.yanked);
-    const yanked: Answer3 = yes.length > 0
-      ? true
-      : says.length > 0
-      ? false
-      : null;
-    const reason = yes.find((x) => x.reason)?.reason ?? null;
+    const yanked = combine(
+      dateField(ok(read)?.version, "yankedAt"),
+      dateField(row, "yankedAt"),
+      ...[read, sum, pull].map((r) => r?.state === "yanked" ? true : null),
+      extYanked === true ? true : null,
+    );
     let outListed: Answer3 = null;
     if (s.outVersions?.absent) outListed = false;
     else if (row) outListed = true;
@@ -625,9 +585,9 @@ function answersFor(s: State, hideText: (t: string) => string): Item {
     if (s.inInfo?.state === "absent") inReadable = false;
     else if (latestIn === v) inReadable = true;
     return {
-      version: v,
+      version: safeVersion(v),
       yanked: answer(yanked),
-      yankReason: reason === null ? null : hideText(String(reason)),
+      deprecated: answer(extDeprecated),
       signedIn: {
         listed: answer(inListed),
         readable: answer(inReadable),
@@ -640,26 +600,31 @@ function answersFor(s: State, hideText: (t: string) => string): Item {
       },
     };
   });
+  for (const inList of s.others) {
+    versions.push({
+      version: OTHER_NAME,
+      yanked: answer(extYanked === true ? true : null),
+      deprecated: answer(extDeprecated),
+      signedIn: { listed: "unknown", readable: "unknown", pullable: "unknown" },
+      signedOut: {
+        listed: answer(inList ? true : null),
+        readable: "unknown",
+        pullable: "unknown",
+      },
+    });
+  }
   return {
-    name,
+    name: safeName(name),
     extension: {
+      yanked: answer(extYanked),
+      deprecated: answer(extDeprecated),
       signedIn: {
         listed: answer(inSearch.answer),
         readable: answer(okOf(s.inInfo)),
-        visibility: vis?.state === "ok"
-          ? (vis.json.after === "private" ? "private" : "public")
-          : vis?.state === "absent"
-          ? "not-visible"
-          : "unknown",
       },
       signedOut: {
         listed: answer(outSearch.answer),
-        readable: answer(okOf(outInfo)),
-        private: answer(
-          outInfo?.state === "ok" && typeof outInfo.json.isPrivate === "boolean"
-            ? outInfo.json.isPrivate
-            : null,
-        ),
+        readable: answer(okOf(s.outInfo)),
       },
     },
     versions,
@@ -670,22 +635,8 @@ function answersFor(s: State, hideText: (t: string) => string): Item {
 function summaryLines(items: Item[]): string[] {
   const lines: string[] = [];
   for (const i of items) {
-    if (i.versions.length === 0) {
-      const e = i.extension;
-      lines.push(
-        `${i.name}: no versions found; signed in listed ${e.signedIn.listed}, readable ${e.signedIn.readable}; signed out listed ${e.signedOut.listed}, readable ${e.signedOut.readable}.`,
-      );
-    }
-    for (const v of i.versions) {
-      const y = v.yanked === "yes"
-        ? "yanked"
-        : v.yanked === "no"
-        ? "not yanked"
-        : "yank unknown";
-      lines.push(
-        `${i.name} ${v.version} ${y}: signed in listed ${v.signedIn.listed}, readable ${v.signedIn.readable}, pullable ${v.signedIn.pullable}; signed out listed ${v.signedOut.listed}, readable ${v.signedOut.readable}, pullable ${v.signedOut.pullable}.`,
-      );
-    }
+    if (i.versions.length === 0) lines.push(extensionLine(i.name, i.extension));
+    for (const v of i.versions) lines.push(versionLine(i.name, v));
   }
   return lines;
 }
@@ -694,43 +645,41 @@ function summaryLines(items: Item[]): string[] {
  * For a list of swamp extensions, each optionally with versions, run read-only
  * registry lookups (search, info, version listing and a pull check) once as the
  * signed-in swamp user on this computer and once signed out with no credential,
- * store each lookup's reply and exit code, and report for each version whether
- * each kind of caller can still list, read or pull it; it yanks, publishes and
- * changes nothing, and pull checks use a throwaway folder that is always
- * deleted.
+ * store for each lookup only its kind, the caller, the extension and version
+ * asked about, the exit code and an outcome from a fixed list, never reply
+ * text, and report for each version whether each kind of caller can still
+ * list, read or pull it; it yanks, publishes and changes nothing, and pull
+ * checks use a throwaway folder that is always deleted.
  *
  * Refuses, before any lookup, an input it can't read, and, before any version
  * is read or pulled, a run of more than 50 versions. Every message it throws
- * goes through the same hiding as the replies.
+ * is fixed text, or names an item by its position or a count.
  */
 export async function run(
   args: RunArgs,
   _settings: GlobalArgs,
 ): Promise<Body> {
-  const hidden = { text: (s: string) => s };
   let probed;
   try {
-    probed = await probe(args, hidden);
+    probed = await probe(args);
   } catch (e) {
     if (e instanceof InputError) throw e;
-    const message = e instanceof Error ? e.message : String(e);
     throw new Error(
-      `registry-exposure could not finish: ${hidden.text(message)}`,
+      "registry-exposure could not finish: something outside the lookups stopped it, and nothing was stored.",
     );
   }
-  const items = probed.states.map((s) => answersFor(s, probed.hideText));
+  const items = probed.states.map(answersFor);
   const failures = items.flatMap((i) =>
-    i.lookups.filter((l) => l.failure).map((l) => ({
-      name: i.name,
+    i.lookups.filter((l) => l.error !== null).map((l) => ({
+      extension: l.extension,
       caller: l.caller,
       lookup: l.kind,
       version: l.version,
-      kind: l.failure!.kind,
-      reason: l.failure!.reason,
+      error: l.error!,
     }))
   );
-  return {
-    registry: REGISTRY,
+  const body: Body = {
+    registry: REGISTRY_URL,
     signedIn: probed.signedIn,
     items,
     counts: {
@@ -742,6 +691,8 @@ export async function run(
     failures,
     summary: summaryLines(items),
   };
+  assertSafe(body);
+  return body;
 }
 
 /** What the run method calls. Tests swap `run` here to check the wiring without the real behaviour. */
@@ -763,25 +714,25 @@ interface MethodContext {
 /** The `@puddleworks/registry-exposure` model: one `run` method that writes one result. */
 export const model = {
   type: "@puddleworks/registry-exposure",
-  version: "2026.12.29.1",
+  version: "2026.12.30.1",
   globalArguments: GlobalArgsSchema,
   resources: {
     result: {
       description:
-        "One dated result stored per run. For each extension: every lookup " +
-        "made, with the caller (signed in or signed out), what was asked, " +
-        "the exit code or HTTP status and the reply as the registry gave " +
-        "it, with only secrets, the download link's signature, email " +
-        "addresses, home-folder paths, this computer's name, the signed-in " +
-        "account's own names and author names replaced by a marked " +
-        "placeholder, each replacement listed by where it was. Then one " +
-        "line per version: whether it is yanked, and for each kind of " +
-        "caller whether it is listed, readable and pullable (yes, no, or " +
-        "unknown where no lookup for that caller answers it), with the " +
-        "version's yank reason when there is one. Counts of extensions, " +
-        "versions and lookups, and any lookup that failed for a reason " +
-        "other than the answer itself (swamp not signed in, the registry " +
-        "unreachable, a time-out).",
+        "One dated result stored per run. For each extension: whether it is " +
+        "yanked or deprecated, signed in and signed out whether it is listed " +
+        "and readable, and every lookup made, as its kind, the caller " +
+        "(signed in or signed out), the extension and version asked about, " +
+        "the exit code, an outcome (found, not found, denied, yanked, " +
+        "deprecated, error) and, for a failed one, an error category (not " +
+        "found, denied, network, timeout, other); no reply text. Then one " +
+        "line per version: whether it is yanked or deprecated (deprecation " +
+        "is the extension's), and for each kind of caller whether it is " +
+        "listed, readable and pullable (yes, no, or unknown where no lookup " +
+        "for that caller answers it). A name or version that does not match " +
+        "the registry's pattern is stored as (other name). Counts of " +
+        "extensions, versions and lookups, and the failed lookups with " +
+        "their categories.",
       schema: ResultSchema,
       lifetime: "infinite" as const,
       garbageCollection: 20,
@@ -793,11 +744,12 @@ export const model = {
         "For a list of swamp extensions, each optionally with versions, run " +
         "read-only registry lookups (search, info, version listing and a " +
         "pull check) once as the signed-in swamp user on this computer and " +
-        "once signed out with no credential, store each lookup's reply and " +
-        "exit code, and report for each version whether each kind of caller " +
-        "can still list, read or pull it; it yanks, publishes and changes " +
-        "nothing, and pull checks use a throwaway folder that is always " +
-        "deleted.",
+        "once signed out with no credential, store for each lookup only its " +
+        "kind, the caller, the extension and version asked about, the exit " +
+        "code and an outcome from a fixed list, never reply text, and " +
+        "report for each version whether each kind of caller can still " +
+        "list, read or pull it; it yanks, publishes and changes nothing, " +
+        "and pull checks use a throwaway folder that is always deleted.",
       arguments: RunArgsSchema,
       execute: async (args: RunArgs, context: MethodContext) => {
         const body = await behaviour.run(args, context.globalArgs);
@@ -806,21 +758,28 @@ export const model = {
           ranAt: new Date().toISOString(),
           ...body,
         };
+        // Checked whole before any of it is logged or written.
+        try {
+          assertSafe(result);
+        } catch (e) {
+          if (e instanceof UnsafeValueError) throw e;
+          throw new UnsafeValueError("the result");
+        }
         context.logger?.info(
           "{extensions} extensions, {versions} versions, {lookups} lookups, {failed} failed",
           {
-            extensions: body.counts.extensions,
-            versions: body.counts.versions,
-            lookups: body.counts.lookups,
-            failed: body.counts.failedLookups,
+            extensions: result.counts.extensions,
+            versions: result.counts.versions,
+            lookups: result.counts.lookups,
+            failed: result.counts.failedLookups,
           },
         );
-        for (const f of body.failures) {
-          context.logger?.warn("{name} {caller} {lookup}: {kind}", {
-            name: f.name,
+        for (const f of result.failures) {
+          context.logger?.warn("{extension} {caller} {lookup}: {error}", {
+            extension: f.extension,
             caller: f.caller,
             lookup: f.lookup,
-            kind: f.kind,
+            error: f.error,
           });
         }
         const handle = await context.writeResource("result", "result", result);

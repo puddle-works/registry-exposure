@@ -44,6 +44,7 @@ Deno.test({
     const [v] = body.items[0].versions;
     assertEquals(v.version, "2026.12.22.1");
     assertEquals(v.yanked, "yes");
+    assertEquals(v.deprecated, "no");
     assertEquals(v.signedOut, {
       listed: "yes",
       readable: "yes",

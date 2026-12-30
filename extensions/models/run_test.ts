@@ -1,7 +1,7 @@
 /**
  * Tests of `run` and the `run` method against the fixture registry: the
- * acceptance criteria AC1 to AC4, swamp's environment and commands, the
- * throwaway folder, the version cap and the failures.
+ * acceptance criteria AC1 to AC5 of spec version 2, swamp's environment and
+ * commands, the throwaway folder, the version cap and the failures.
  *
  * Every value is made up.
  *
@@ -13,20 +13,65 @@ import {
   assertRejects,
   assertStringIncludes,
 } from "jsr:@std/assert@1.0.19";
-import { type Body, io, model, type Result, run } from "./registry_exposure.ts";
+import { stub } from "jsr:@std/testing@1.0.21/mock";
+import {
+  behaviour,
+  type Body,
+  io,
+  model,
+  type Result,
+  run,
+} from "./registry_exposure.ts";
 import {
   ACCOUNT,
   type Fixture,
+  type FixtureExtension,
   type FixtureOptions,
   fixtureRegistry,
   NOT_SIGNED_IN,
+  OTHER_HOME,
   SAMPLE_HOME,
   WHOAMI_NOT_SIGNED_IN,
   WIDGET,
 } from "./testdata/fixture_registry.ts";
 import type { SwampReply } from "./_lib/signed_in.ts";
+import type { WebReply } from "./_lib/signed_out.ts";
+import { assertSafe } from "./_lib/safe.ts";
 
 const HOST = "sample-mac.example";
+/** A made-up token, put together so no token is written whole in this file. */
+const TOKEN = "ghp_" + "Q".repeat(36);
+const KEY = "sk-made-up-api-key-0123456789";
+/** Words that must never be stored, shown, logged or thrown. */
+const SECRETS = [
+  ACCOUNT.username,
+  ACCOUNT.name,
+  ACCOUNT.email,
+  TOKEN,
+  KEY,
+  SAMPLE_HOME,
+  OTHER_HOME,
+  HOST,
+  "sample-mac",
+  "/var/folders",
+  "rx-test-",
+  "pub-person",
+  "Pub Person",
+  "abcdefghijklmnopqrst",
+];
+/** All of them in one piece of reply text. */
+const ECHO = [
+  ACCOUNT.username,
+  ACCOUNT.name,
+  ACCOUNT.email,
+  KEY,
+  TOKEN,
+  "Bearer abcdefghijklmnopqrst",
+  `${SAMPLE_HOME}/dev/thing`,
+  `${OTHER_HOME}/x`,
+  "/var/folders/xy/T/x",
+  HOST,
+].join(" | ");
 
 interface SetUp {
   fx: Fixture;
@@ -34,7 +79,7 @@ interface SetUp {
   restore: () => void;
 }
 
-/** Points `io` at a fixture registry and a made-up computer. */
+/** Points `io` at a fixture registry. */
 function setUp(
   opts: FixtureOptions = {},
   env: Record<string, string> = { PATH: "/bin", HOME: SAMPLE_HOME },
@@ -46,13 +91,11 @@ function setUp(
   io.fetchRegistry = fx.fetchRegistry;
   io.env = () => env;
   io.cwd = () => "/work/start";
-  io.hostname = () => HOST;
   io.makeTempDir = async () => {
     const d = await Deno.makeTempDir({ prefix: "rx-test-" });
     temps.push(d);
     return d;
   };
-  io.readTextFile = () => Promise.resolve("");
   return { fx, temps, restore: () => Object.assign(io, saved) };
 }
 
@@ -70,6 +113,49 @@ function versionOf(body: Body, name: string, version: string) {
   return item.versions.find((v) => v.version === version)!;
 }
 
+function lookup(
+  body: Body,
+  caller: "signed-in" | "signed-out",
+  kind: string,
+  version: string | null = null,
+) {
+  return body.items[0].lookups.find((l) =>
+    l.caller === caller && l.kind === kind && l.version === version
+  )!;
+}
+
+/** Runs the method as swamp would, keeping its writes and log lines. */
+async function execute(extensions: string) {
+  const writes: Record<string, unknown>[] = [];
+  const logs: string[] = [];
+  await model.methods.run.execute({ extensions }, {
+    globalArgs: {},
+    logger: {
+      info: (m, p) => logs.push(m + JSON.stringify(p)),
+      warn: (m, p) => logs.push(m + JSON.stringify(p)),
+    },
+    writeResource: (_s, name, data) => {
+      writes.push(data);
+      return Promise.resolve({ name });
+    },
+  });
+  return { writes, logs };
+}
+
+function assertNoSecret(text: string, where: string) {
+  for (const bad of SECRETS) {
+    assertEquals(text.includes(bad), false, `${bad} is in ${where}`);
+  }
+}
+
+const THREE_UNKNOWN = {
+  listed: "unknown",
+  readable: "unknown",
+  pullable: "unknown",
+};
+
+// AC1 -----------------------------------------------------------------------
+
 Deno.test("AC1: a yanked version's answers, signed in and signed out", async () => {
   const s = setUp();
   try {
@@ -83,25 +169,27 @@ Deno.test("AC1: a yanked version's answers, signed in and signed out", async () 
     assertEquals(versionOf(body, "@example/widget", "2026.01.01.1"), {
       version: "2026.01.01.1",
       yanked: "yes",
-      yankReason: "Superseded by 2026.01.03.1",
+      deprecated: "no",
       signedIn: { listed: "unknown", readable: "unknown", pullable: "no" },
       signedOut: { listed: "yes", readable: "yes", pullable: "no" },
     });
     assertEquals(versionOf(body, "@example/widget", "2026.01.03.1"), {
       version: "2026.01.03.1",
       yanked: "no",
-      yankReason: null,
+      deprecated: "no",
       signedIn: { listed: "yes", readable: "yes", pullable: "yes" },
       signedOut: { listed: "yes", readable: "yes", pullable: "yes" },
     });
     assertEquals(item.extension, {
-      signedIn: { listed: "yes", readable: "yes", visibility: "public" },
-      signedOut: { listed: "yes", readable: "yes", private: "no" },
+      yanked: "no",
+      deprecated: "no",
+      signedIn: { listed: "yes", readable: "yes" },
+      signedOut: { listed: "yes", readable: "yes" },
     });
-    assertEquals(body.signedIn, { available: true, failure: null });
+    assertEquals(body.signedIn, { available: true, error: null });
     assertStringIncludes(
       body.summary.join("\n"),
-      "@example/widget 2026.01.01.1 yanked: signed in listed unknown, readable unknown, pullable no; signed out listed yes, readable yes, pullable no.",
+      "@example/widget 2026.01.01.1 yanked, not deprecated: signed in listed unknown, readable unknown, pullable no; signed out listed yes, readable yes, pullable no.",
     );
   } finally {
     s.restore();
@@ -115,8 +203,10 @@ Deno.test("AC1: one named version is the only one read and pulled", async () => 
     assertEquals(body.items[0].versions.map((v) => v.version), [
       "2026.01.01.1",
     ]);
-    const pulls = s.fx.swampCalls.filter((c) => c.args[1] === "pull");
-    assertEquals(pulls.length, 1);
+    assertEquals(
+      s.fx.swampCalls.filter((c) => c.args[1] === "pull").length,
+      1,
+    );
     assertEquals(
       s.fx.webCalls.filter((u) => u.endsWith("/checksum")).length,
       1,
@@ -132,19 +222,158 @@ Deno.test("AC1: not signed in, the signed-in answers are unknown and the signed-
   try {
     const body = await run({ extensions: "@example/widget" }, {});
     const v = versionOf(body, "@example/widget", "2026.01.01.1");
-    assertEquals(v.signedIn, {
-      listed: "unknown",
-      readable: "unknown",
-      pullable: "unknown",
-    });
+    assertEquals(v.signedIn, THREE_UNKNOWN);
     assertEquals(v.signedOut, {
       listed: "yes",
       readable: "yes",
       pullable: "no",
     });
-    assertEquals(body.signedIn.available, false);
-    assertEquals(body.signedIn.failure?.kind, "not-signed-in");
+    assertEquals(body.signedIn, { available: false, error: "denied" });
     assertEquals(s.fx.swampCalls.length, 1);
+  } finally {
+    s.restore();
+  }
+});
+
+Deno.test("AC1: a deprecated extension is deprecated on every version; no field is unknown", async () => {
+  const s = setUp({
+    extensions: [{ ...WIDGET, deprecationReason: `Use another, ${ECHO}` }],
+  });
+  try {
+    const body = await run({ extensions: "@example/widget" }, {});
+    assertEquals(body.items[0].extension.deprecated, "yes");
+    for (const v of body.items[0].versions) assertEquals(v.deprecated, "yes");
+    assertEquals(lookup(body, "signed-out", "info").outcome, "deprecated");
+    assertEquals(lookup(body, "signed-in", "info").outcome, "deprecated");
+    assertEquals(
+      lookup(body, "signed-out", "version", "2026.01.03.1").outcome,
+      "deprecated",
+    );
+    assertEquals(
+      lookup(body, "signed-out", "version", "2026.01.01.1").outcome,
+      "yanked",
+    );
+    assertStringIncludes(
+      body.summary.join("\n"),
+      "@example/widget 2026.01.03.1 not yanked, deprecated:",
+    );
+    assertNoSecret(JSON.stringify(body), "the result");
+  } finally {
+    s.restore();
+  }
+  const t = setUp({ extensions: [{ ...WIDGET, noDeprecatedField: true }] });
+  try {
+    const body = await run({ extensions: "@example/widget" }, {});
+    assertEquals(body.items[0].extension.deprecated, "unknown");
+    for (const v of body.items[0].versions) {
+      assertEquals(v.deprecated, "unknown");
+    }
+  } finally {
+    t.restore();
+  }
+});
+
+Deno.test("AC1: a wholly yanked extension makes every version yanked, whichever way info says it", async () => {
+  for (const wholeYank of ["200", "410"] as const) {
+    const s = setUp({
+      extensions: [{ ...WIDGET, yankReason: `Gone, ${ECHO}`, wholeYank }],
+    });
+    try {
+      const body = await run({ extensions: "@example/widget" }, {});
+      assertEquals(body.items[0].extension.yanked, "yes", wholeYank);
+      for (const v of body.items[0].versions) {
+        assertEquals(v.yanked, "yes", `${wholeYank} ${v.version}`);
+      }
+      assertEquals(lookup(body, "signed-out", "info").outcome, "yanked");
+      assertEquals(lookup(body, "signed-out", "info").error, null);
+      if (wholeYank === "200") {
+        assertEquals(lookup(body, "signed-in", "info").outcome, "yanked");
+      }
+      assertNoSecret(JSON.stringify(body), "the result");
+    } finally {
+      s.restore();
+    }
+  }
+});
+
+Deno.test("AC1: a checksum or a pull that says yanked makes the version yanked", async () => {
+  const unyankedRead = (url: string): WebReply | undefined =>
+    url.endsWith("@2026.01.01.1")
+      ? {
+        status: 200,
+        body: JSON.stringify({
+          name: "@example/widget",
+          version: {
+            version: "2026.01.01.1",
+            yankedAt: null,
+            yankReason: null,
+          },
+          yankedAt: null,
+          deprecatedAt: null,
+        }),
+      }
+      : url.includes("/versions?")
+      ? {
+        status: 200,
+        body: JSON.stringify({
+          versions: [],
+          meta: { total: 0, page: 1, perPage: 100 },
+        }),
+      }
+      : undefined;
+  const s = setUp({ web: unyankedRead });
+  try {
+    const body = await run({ extensions: "@example/widget@2026.01.01.1" }, {});
+    assertEquals(body.items[0].versions[0].yanked, "yes");
+    assertEquals(
+      lookup(body, "signed-out", "pull-check", "2026.01.01.1").outcome,
+      "yanked",
+    );
+    assertEquals(
+      lookup(body, "signed-in", "pull-check", "2026.01.01.1").outcome,
+      "yanked",
+    );
+  } finally {
+    s.restore();
+  }
+  // Only swamp's pull knows: the extension is private, so signed out sees nothing.
+  const t = setUp({ extensions: [{ ...WIDGET, private: true }] });
+  try {
+    const body = await run({ extensions: "@example/widget@2026.01.01.1" }, {});
+    assertEquals(body.items[0].versions[0].yanked, "yes");
+    assertEquals(body.items[0].versions[0].signedOut, {
+      listed: "no",
+      readable: "no",
+      pullable: "no",
+    });
+  } finally {
+    t.restore();
+  }
+});
+
+Deno.test("AC1: yanked no needs a field that was there and empty", async () => {
+  // The version read fails and the list row has no yankedAt: unknown.
+  const s = setUp({
+    web: (url) =>
+      url.endsWith("@2026.01.02.1") || url.endsWith("@2026.01.02.1/checksum")
+        ? { status: 500, body: "x" }
+        : url.includes("/versions?")
+        ? {
+          status: 200,
+          body: JSON.stringify({
+            versions: [{ version: "2026.01.02.1" }],
+            meta: { total: 1, page: 1, perPage: 100 },
+          }),
+        }
+        : undefined,
+    swamp: (a) =>
+      a[1] === "pull"
+        ? { code: -1, stdout: "", stderr: "", timedOut: true }
+        : undefined,
+  });
+  try {
+    const body = await run({ extensions: "@example/widget@2026.01.02.1" }, {});
+    assertEquals(body.items[0].versions[0].yanked, "unknown");
   } finally {
     s.restore();
   }
@@ -188,32 +417,55 @@ Deno.test("a version list cut short never answers listed no", async () => {
     perPage: 1,
     web: (u) =>
       u.includes("/versions") && u.includes("page=2")
-        ? { status: 500, body: "oops" }
+        ? { status: 500, body: ECHO }
         : undefined,
   });
   try {
     const body = await run({ extensions: "@example/widget@2026.01.01.1" }, {});
     assertEquals(body.items[0].versions[0].signedOut.listed, "unknown");
-    assertEquals(
-      body.failures.some((f) => f.kind === "server-error"),
-      true,
-    );
+    assertEquals(body.failures.some((f) => f.error === "other"), true);
   } finally {
     t.restore();
   }
 });
 
-Deno.test("AC2: every lookup is stored with its exit code or status and its exact reply", async () => {
+Deno.test("an empty version page short of its total leaves listed unknown", async () => {
+  const s = setUp({
+    web: (url) =>
+      url.includes("/versions?")
+        ? {
+          status: 200,
+          body: JSON.stringify({
+            versions: [],
+            meta: { total: 3, page: 1, perPage: 100 },
+          }),
+        }
+        : undefined,
+  });
+  try {
+    const body = await run({ extensions: "@example/widget@2026.01.02.1" }, {});
+    assertEquals(body.items[0].versions[0].signedOut.listed, "unknown");
+  } finally {
+    s.restore();
+  }
+});
+
+// AC2 -----------------------------------------------------------------------
+
+const LOOKUP_KEYS = [
+  "caller",
+  "error",
+  "exitCode",
+  "extension",
+  "kind",
+  "outcome",
+  "version",
+];
+
+Deno.test("AC2: each lookup stores its kind, caller, extension, version, exit code and outcome, and nothing else", async () => {
   const s = setUp();
-  const seenWeb = new Map<string, { status: number; body: string }>();
   const seenSwamp: Array<{ args: string[]; reply: SwampReply }> = [];
-  const web = io.fetchRegistry;
   const sw = io.runSwamp;
-  io.fetchRegistry = async (url) => {
-    const r = await web(url);
-    if ("status" in r) seenWeb.set(url, r);
-    return r;
-  };
   io.runSwamp = async (args, o) => {
     const r = await sw(args, o);
     seenSwamp.push({ args, reply: r });
@@ -222,42 +474,53 @@ Deno.test("AC2: every lookup is stored with its exit code or status and its exac
   try {
     const body = await run({ extensions: "@example/widget" }, {});
     const lookups = body.items[0].lookups;
-    const webLookups = lookups.filter((l) => l.caller === "signed-out");
-    const swampLookups = lookups.filter((l) => l.caller === "signed-in");
-    assertEquals(webLookups.length, seenWeb.size);
-    for (const l of webLookups) {
-      const got = seenWeb.get(l.asked.replace(/^GET /, ""))!;
-      assertEquals(l.httpStatus, got.status);
-      assertEquals(l.exitCode, null);
-      if (l.hidden.length === 0) assertEquals(l.body, got.body);
+    for (const l of lookups) {
+      assertEquals(Object.keys(l).sort(), LOOKUP_KEYS);
+      assertEquals(l.extension, "@example/widget");
     }
+    const web = lookups.filter((l) => l.caller === "signed-out");
+    assertEquals(web.length, s.fx.webCalls.length);
+    for (const l of web) assertEquals(l.exitCode, null);
     // whoami is not a lookup of an extension, and is never stored.
-    assertEquals(swampLookups.length, seenSwamp.length - 1);
-    for (const l of swampLookups) {
-      const got = seenSwamp.find((c) =>
-        l.asked.startsWith(`swamp ${c.args.slice(0, 3).join(" ")}`)
-      )!;
-      assertEquals(l.exitCode, got.reply.code);
-      assertEquals(l.httpStatus, null);
-      if (l.hidden.length === 0) {
-        assertEquals(l.stdout, got.reply.stdout);
-        assertEquals(l.stderr, got.reply.stderr);
-      }
-    }
-    const failedPull = swampLookups.find((l) =>
-      l.kind === "pull-check" && l.version === "2026.01.01.1"
-    )!;
-    assertEquals(failedPull.exitCode, 1);
-    assertStringIncludes(failedPull.stderr!, "HTTP 410");
+    const sIn = lookups.filter((l) => l.caller === "signed-in");
+    assertEquals(sIn.length, seenSwamp.length - 1);
+    sIn.forEach((l, i) =>
+      assertEquals(l.exitCode, seenSwamp[i + 1].reply.code)
+    );
+    const outcomes = lookups.map((l) =>
+      `${l.caller} ${l.kind} ${l.version ?? "-"} ${l.outcome} ${l.error}`
+    );
+    assertEquals(outcomes.sort(), [
+      "signed-in info - found null",
+      "signed-in pull-check 2026.01.01.1 yanked null",
+      "signed-in pull-check 2026.01.02.1 found null",
+      "signed-in pull-check 2026.01.03.1 found null",
+      "signed-in search - found null",
+      "signed-out info - found null",
+      "signed-out pull-check 2026.01.01.1 yanked null",
+      "signed-out pull-check 2026.01.02.1 found null",
+      "signed-out pull-check 2026.01.03.1 found null",
+      "signed-out search - found null",
+      "signed-out version 2026.01.01.1 yanked null",
+      "signed-out version 2026.01.02.1 found null",
+      "signed-out version 2026.01.03.1 found null",
+      "signed-out versions - found null",
+    ]);
+    assertEquals(
+      lookup(body, "signed-in", "pull-check", "2026.01.01.1").exitCode,
+      1,
+    );
   } finally {
     s.restore();
   }
 });
 
-Deno.test("AC2: a reply of 900 KB is stored whole", async () => {
+Deno.test("AC2: nothing of a 900 KB reply is stored", async () => {
   const big = JSON.stringify({
     name: "@example/widget",
     version: { version: "2026.01.03.1", yankedAt: null, yankReason: null },
+    yankedAt: null,
+    deprecatedAt: null,
     pad: "x".repeat(900 * 1024),
   });
   const s = setUp({
@@ -266,16 +529,47 @@ Deno.test("AC2: a reply of 900 KB is stored whole", async () => {
   });
   try {
     const body = await run({ extensions: "@example/widget@2026.01.03.1" }, {});
-    const l = body.items[0].lookups.find((x) => x.kind === "version")!;
-    assertEquals(l.body, big);
     assertEquals(body.items[0].versions[0].signedOut.readable, "yes");
+    assert(JSON.stringify(body).length < 10_000);
+    assertEquals(JSON.stringify(body).includes("xxxx"), false);
   } finally {
     s.restore();
   }
 });
 
+Deno.test("an extension that doesn't exist answers no where it can", async () => {
+  const s = setUp();
+  try {
+    const body = await run({ extensions: "@example/nothing" }, {});
+    const item = body.items[0];
+    assertEquals(item.versions, []);
+    assertEquals(item.extension, {
+      yanked: "unknown",
+      deprecated: "unknown",
+      signedIn: { listed: "no", readable: "no" },
+      signedOut: { listed: "no", readable: "no" },
+    });
+    assertEquals(body.failures, []);
+    for (const l of item.lookups) {
+      assertEquals(l.outcome, "not found", `${l.caller} ${l.kind}`);
+    }
+    assertStringIncludes(
+      body.summary.join("\n"),
+      "@example/nothing: no versions found, yank unknown, deprecation unknown; signed in listed no, readable no; signed out listed no, readable no.",
+    );
+  } finally {
+    s.restore();
+  }
+});
+
+// AC3 -----------------------------------------------------------------------
+
 Deno.test("AC3: a signed-out run needs no credential", async () => {
-  const s = setUp({ account: null }, { PATH: "/bin", HOME: "/h" });
+  const s = setUp({ account: null }, {
+    PATH: "/bin",
+    HOME: "/h",
+    SWAMP_API_KEY: KEY,
+  });
   try {
     const body = await run({ extensions: "@example/widget" }, {});
     for (const v of body.items[0].versions) {
@@ -284,6 +578,7 @@ Deno.test("AC3: a signed-out run needs no credential", async () => {
     assertEquals(body.items[0].extension.signedOut.listed, "yes");
     for (const u of s.fx.webCalls) {
       assert(u.startsWith("https://swamp-club.com/api/v1/extensions/"), u);
+      assertEquals(u.includes(KEY), false);
     }
     assertEquals(model.globalArguments.shape, {});
   } finally {
@@ -291,191 +586,477 @@ Deno.test("AC3: a signed-out run needs no credential", async () => {
   }
 });
 
-Deno.test("AC4: no sign-in value, email, path, host or account name is stored or logged", async () => {
-  const KEY = "sk-made-up-api-key-0123456789";
-  const echo = [
-    ACCOUNT.username,
-    ACCOUNT.name,
-    ACCOUNT.email,
-    KEY,
-    "Bearer abcdefghijklmnopqrst",
-    "https://store.example/a.tgz?X-Goog-Signature=abcdef123456&X-Goog-Credential=svc%40example.iam",
-    `${SAMPLE_HOME}/dev/thing`,
-    HOST,
-    "sample-mac",
-  ].join(" | ");
-  const s = setUp({
-    extensions: [{
-      name: "@example/widget",
-      description: echo,
-      versions: [{
-        version: "2026.01.01.1",
-        yankReason: `Ask ${ACCOUNT.email} or ${ACCOUNT.username}`,
-      }, { version: "2026.01.02.1" }],
-    }],
+// AC4 -----------------------------------------------------------------------
+
+/** An extension whose every reply holds the words that must not be stored. */
+const LEAKY: FixtureExtension = {
+  name: "@example/widget",
+  description: ECHO,
+  deprecationReason: ECHO,
+  versions: [
+    { version: "2026.01.01.1", yankReason: `Ask ${ECHO}` },
+    { version: "2026.01.02.1" },
+    { version: `../${ACCOUNT.username}` },
+    { version: `2026.01.03.1-${ACCOUNT.email}` },
+  ],
+};
+/** A neighbour the searches find, its name holding the account's name. */
+const NEIGHBOUR: FixtureExtension = {
+  name: `@example/widget-${ACCOUNT.username}`,
+  description: ECHO,
+  versions: [{ version: "2026.01.09.1" }],
+};
+
+function leakyOptions(): FixtureOptions {
+  return {
+    extensions: [LEAKY, NEIGHBOUR],
+    author: { username: ACCOUNT.username, displayName: ACCOUNT.name },
     swamp: (args) =>
       args[1] === "pull"
         ? {
           code: 0,
           stdout: JSON.stringify({
-            warnings: [{
-              file: `${args[args.indexOf("--repo-dir") + 1]}/x.ts`,
-            }],
+            warnings: [{ file: `${args[args.indexOf("--repo-dir") + 1]}/x` }],
           }) + "\n",
-          stderr: `${echo}\n`,
+          stderr: `${ECHO}\n`,
         }
         : undefined,
-  }, {
-    PATH: "/bin",
-    HOME: SAMPLE_HOME,
-    SWAMP_API_KEY: KEY,
-    TMPDIR: "/var/folders/xy/T/",
-  });
-  const logs: string[] = [];
+  };
+}
+const LEAKY_ENV = {
+  PATH: "/bin",
+  HOME: SAMPLE_HOME,
+  SWAMP_API_KEY: KEY,
+  TMPDIR: "/var/folders/xy/T/",
+};
+
+Deno.test("AC4: an email, home paths, host, account name and token in replies are in no stored result or output", async () => {
+  const s = setUp(leakyOptions(), LEAKY_ENV);
   try {
     const body = await run({ extensions: "@example/widget" }, {});
-    const writes: Record<string, unknown>[] = [];
-    await model.methods.run.execute({ extensions: "@example/widget" }, {
-      globalArgs: {},
-      logger: {
-        info: (m, p) => logs.push(m + JSON.stringify(p)),
-        warn: (m, p) => logs.push(m + JSON.stringify(p)),
-      },
-      writeResource: (_s, name, data) => {
-        writes.push(data);
-        return Promise.resolve({ name });
-      },
-    });
-    for (
-      const text of [
-        JSON.stringify(body),
-        JSON.stringify(writes),
-        logs.join("\n"),
-      ]
-    ) {
-      for (
-        const bad of [
-          ACCOUNT.username,
-          ACCOUNT.name,
-          ACCOUNT.email,
-          KEY,
-          "abcdefghijklmnopqrst",
-          "abcdef123456",
-          "svc%40example",
-          "/Users/",
-          HOST,
-          "sample-mac",
-          "rx-test-",
-          "pub-person",
-          "Pub Person",
-        ]
-      ) {
-        assertEquals(text.includes(bad), false, `${bad} is stored or logged`);
-      }
+    const { writes, logs } = await execute("@example/widget");
+    assertNoSecret(JSON.stringify(body), "the returned body");
+    assertNoSecret(JSON.stringify(writes), "the stored result");
+    assertNoSecret(logs.join("\n"), "the log lines");
+    assertSafe(writes[0]);
+    // Each distinct bad version is one row; the bad latestVersion is the same
+    // text as a list row, so it adds no row.
+    const vs = body.items[0].versions;
+    assertEquals(vs.map((v) => v.version), [
+      "2026.01.02.1",
+      "2026.01.01.1",
+      "(other name)",
+      "(other name)",
+    ]);
+    for (const v of vs.filter((x) => x.version === "(other name)")) {
+      assertEquals(v, {
+        version: "(other name)",
+        yanked: "unknown",
+        deprecated: "yes",
+        signedIn: THREE_UNKNOWN,
+        signedOut: { listed: "yes", readable: "unknown", pullable: "unknown" },
+      });
     }
-    const json = JSON.stringify(body);
-    for (
-      const kind of [
-        "account",
-        "email",
-        "secret",
-        "signature",
-        "home-folder",
-        "computer-name",
-        "author",
-        "temporary-folder",
-      ]
-    ) {
-      assertStringIncludes(json, `(hidden: ${kind})`);
+    assertEquals(body.counts.versions, 4);
+    // No lookup is made of a bad version.
+    for (const u of s.fx.webCalls) {
+      assertEquals(u.includes(ACCOUNT.username), false, u);
     }
-    const info = body.items[0].lookups.find((l) =>
-      l.caller === "signed-out" && l.kind === "info"
-    )!;
-    assert(info.hidden.length > 0);
-    assert(info.hidden.every((h) => h.in === "body" && h.line === 1));
-    assertEquals(
-      versionOf(body, "@example/widget", "2026.01.01.1").yankReason,
-      "Ask (hidden: email) or (hidden: account)",
-    );
+    for (const c of s.fx.swampCalls) {
+      assertEquals(c.args.join(" ").includes(ACCOUNT.username), false);
+    }
   } finally {
     s.restore();
   }
 });
 
-Deno.test("a whoami that fails any other way stops the signed-in half", async () => {
-  const replies: SwampReply[] = [
-    { code: -1, stdout: "", stderr: "", timedOut: true },
-    { code: 1, stdout: "", stderr: "500 Internal Server Error" },
-    { code: 0, stdout: '{"authenticated": true}', stderr: "" },
-    { code: 0, stdout: "not json", stderr: "" },
-    { code: 0, stdout: '{"username": ""}', stderr: "" },
-  ];
-  for (const reply of replies) {
-    const s = setUp({
-      swamp: (args) => args[0] === "auth" ? reply : undefined,
-      extensions: [{
-        name: "@example/widget",
-        description: `by ${ACCOUNT.email}`,
-        versions: [{ version: "2026.02.01.1" }],
+Deno.test("AC4: a named version adds no (other name) row", async () => {
+  const s = setUp(leakyOptions(), LEAKY_ENV);
+  try {
+    const body = await run({ extensions: "@example/widget@2026.01.02.1" }, {});
+    assertEquals(body.items[0].versions.map((v) => v.version), [
+      "2026.01.02.1",
+    ]);
+  } finally {
+    s.restore();
+  }
+});
+
+Deno.test("AC4: bad versions don't count to the cap", async () => {
+  const many = Array.from(
+    { length: 50 },
+    (_, i) => ({ version: `2026.02.01.${i + 1}` }),
+  );
+  const s = setUp({
+    extensions: [{
+      name: "@example/widget",
+      versions: [{ version: "1.0.0" }, ...many],
+    }],
+  });
+  try {
+    const body = await run({ extensions: "@example/widget" }, {});
+    assertEquals(body.counts.versions, 51);
+  } finally {
+    s.restore();
+  }
+});
+
+Deno.test("AC4: the run method checks the whole result before it logs or writes anything", async () => {
+  const logs: string[] = [];
+  const writes: unknown[] = [];
+  using _ = stub(behaviour, "run", () =>
+    Promise.resolve({
+      registry: "https://swamp-club.com",
+      signedIn: { available: true, error: null },
+      items: [],
+      counts: { extensions: 0, versions: 0, lookups: 0, failedLookups: 1 },
+      failures: [{
+        extension: "@example/widget",
+        caller: "signed-out",
+        lookup: "info",
+        version: null,
+        error: ACCOUNT.email,
       }],
-    });
+      summary: [],
+    } as unknown as Body));
+  const e = await assertRejects(() =>
+    model.methods.run.execute({ extensions: "@example/widget" }, {
+      globalArgs: {},
+      logger: {
+        info: (m) => logs.push(m),
+        warn: (m) => logs.push(m),
+      },
+      writeResource: (_s, name, data) => {
+        writes.push(data);
+        return Promise.resolve({ name });
+      },
+    })
+  );
+  assertEquals((e as Error).message.includes(ACCOUNT.email), false);
+  assertEquals(logs, []);
+  assertEquals(writes, []);
+});
+
+Deno.test("AC4: an error outside the lookups is thrown as fixed text", async () => {
+  const s = setUp();
+  io.makeTempDir = () =>
+    Promise.reject(
+      new Error(
+        `could not make a folder in ${SAMPLE_HOME}/tmp ${ACCOUNT.email}`,
+      ),
+    );
+  try {
+    const e = await assertRejects(
+      () => run({ extensions: "@example/widget" }, {}),
+      Error,
+    );
+    assertNoSecret(e.message, "the thrown message");
+  } finally {
+    s.restore();
+  }
+});
+
+Deno.test("AC4: a refused input names the item by position, not its text", async () => {
+  const s = setUp();
+  try {
+    const e = await assertRejects(
+      () => run({ extensions: `@example/widget ${ACCOUNT.email}` }, {}),
+      Error,
+      "item 2",
+    );
+    assertNoSecret(e.message, "the thrown message");
+    assertEquals(s.fx.webCalls.length + s.fx.swampCalls.length, 0);
+  } finally {
+    s.restore();
+  }
+});
+
+// AC5 -----------------------------------------------------------------------
+
+const WEB_FAIL = (status: number): WebReply => ({ status, body: ECHO });
+
+Deno.test("AC5: each failure stores only its category, never its text", async () => {
+  type Case = {
+    name: string;
+    opts: FixtureOptions;
+    caller: "signed-in" | "signed-out";
+    kind: string;
+    outcome: "error" | "denied";
+    error: string;
+  };
+  const swampInfo = (r: SwampReply): FixtureOptions => ({
+    swamp: (a) => a[1] === "info" ? r : undefined,
+  });
+  const webInfo = (r: WebReply): FixtureOptions => ({
+    web: (u) => u.endsWith("%2Fwidget") ? r : undefined,
+  });
+  const cases: Case[] = [
+    {
+      name: "swamp time-out",
+      opts: swampInfo({ code: -1, stdout: ECHO, stderr: ECHO, timedOut: true }),
+      caller: "signed-in",
+      kind: "info",
+      outcome: "error",
+      error: "timeout",
+    },
+    {
+      name: "swamp HTTP 401",
+      opts: swampInfo({
+        code: 1,
+        stdout: "",
+        stderr: JSON.stringify({
+          error: `Extension API error (HTTP 401): ${ECHO}`,
+        }),
+      }),
+      caller: "signed-in",
+      kind: "info",
+      outcome: "denied",
+      error: "denied",
+    },
+    {
+      name: "swamp HTTP 403",
+      opts: swampInfo({
+        code: 1,
+        stdout: "",
+        stderr: JSON.stringify({
+          error: `Extension API error (HTTP 403): ${ECHO}`,
+        }),
+      }),
+      caller: "signed-in",
+      kind: "info",
+      outcome: "denied",
+      error: "denied",
+    },
+    {
+      name: "swamp HTTP 429",
+      opts: swampInfo({ code: 1, stdout: "", stderr: `HTTP 429 ${ECHO}` }),
+      caller: "signed-in",
+      kind: "info",
+      outcome: "error",
+      error: "other",
+    },
+    {
+      name: "swamp unreachable",
+      opts: swampInfo({ code: 1, stdout: "", stderr: `fetch failed ${ECHO}` }),
+      caller: "signed-in",
+      kind: "info",
+      outcome: "error",
+      error: "network",
+    },
+    {
+      name: "swamp other",
+      opts: swampInfo({ code: 1, stdout: ECHO, stderr: ECHO }),
+      caller: "signed-in",
+      kind: "info",
+      outcome: "error",
+      error: "other",
+    },
+    {
+      name: "web 500",
+      opts: webInfo(WEB_FAIL(500)),
+      caller: "signed-out",
+      kind: "info",
+      outcome: "error",
+      error: "other",
+    },
+    {
+      name: "web not JSON",
+      opts: webInfo(WEB_FAIL(200)),
+      caller: "signed-out",
+      kind: "info",
+      outcome: "error",
+      error: "other",
+    },
+    {
+      name: "web 200 without the field",
+      opts: webInfo({ status: 200, body: JSON.stringify({ note: ECHO }) }),
+      caller: "signed-out",
+      kind: "info",
+      outcome: "error",
+      error: "other",
+    },
+    {
+      name: "web 401",
+      opts: webInfo(WEB_FAIL(401)),
+      caller: "signed-out",
+      kind: "info",
+      outcome: "denied",
+      error: "denied",
+    },
+    {
+      name: "web 403",
+      opts: webInfo(WEB_FAIL(403)),
+      caller: "signed-out",
+      kind: "info",
+      outcome: "denied",
+      error: "denied",
+    },
+    {
+      name: "web search 404",
+      opts: { web: (u) => u.includes("/search?") ? WEB_FAIL(404) : undefined },
+      caller: "signed-out",
+      kind: "search",
+      outcome: "error",
+      error: "not found",
+    },
+    {
+      name: "web time-out",
+      opts: webInfo({ error: "timeout" }),
+      caller: "signed-out",
+      kind: "info",
+      outcome: "error",
+      error: "timeout",
+    },
+  ];
+  for (const c of cases) {
+    const s = setUp(c.opts);
     try {
-      const body = await run({ extensions: "@example/widget" }, {});
-      assertEquals(body.signedIn.failure?.kind, "whoami-failed");
-      assertEquals(s.fx.swampCalls.length, 1);
-      assertEquals(
-        body.items[0].lookups.filter((l) => l.caller === "signed-in").length,
-        0,
+      const body = await run(
+        { extensions: "@example/widget@2026.01.03.1" },
+        {},
       );
-      assertEquals(JSON.stringify(body).includes(ACCOUNT.email), false);
-      assertEquals(body.items[0].versions[0].signedOut.readable, "yes");
+      const l = lookup(body, c.caller, c.kind);
+      assertEquals([l.outcome, l.error], [c.outcome, c.error], c.name);
+      assertEquals(
+        body.failures.some((f) =>
+          f.caller === c.caller && f.lookup === c.kind && f.error === c.error
+        ),
+        true,
+        c.name,
+      );
+      if (c.kind === "info") {
+        const e = body.items[0].extension[
+          c.caller === "signed-in" ? "signedIn" : "signedOut"
+        ];
+        assertEquals(e.readable, "unknown", c.name);
+      }
+      assertNoSecret(JSON.stringify(body), c.name);
     } finally {
       s.restore();
     }
   }
 });
 
-Deno.test("a typed collective that is also the account's name stays as typed everywhere", async () => {
+Deno.test("AC5: a denied version read, checksum or list page gives unknown, never no", async () => {
   const s = setUp({
-    account: { ...ACCOUNT, username: "example" },
-    author: { username: "example", displayName: "Example" },
+    perPage: 1,
+    web: (u) =>
+      u.endsWith("@2026.01.02.1") || u.endsWith("@2026.01.02.1/checksum")
+        ? WEB_FAIL(403)
+        : u.includes("/versions?") && u.includes("page=2")
+        ? WEB_FAIL(401)
+        : undefined,
   });
   try {
-    const body = await run({ extensions: "@example/widget" }, {});
-    const json = JSON.stringify(body);
-    assertEquals(json.includes("(hidden: account)"), false);
-    assertEquals(body.items[0].name, "@example/widget");
-    assertStringIncludes(json, "(hidden: author)");
-    assertStringIncludes(
-      body.items[0].lookups.find((l) => l.kind === "info")!.body ??
-        body.items[0].lookups.find((l) => l.kind === "info")!.stdout!,
-      "@example/widget",
+    const body = await run({ extensions: "@example/widget@2026.01.02.1" }, {});
+    assertEquals(body.items[0].versions[0].signedOut, THREE_UNKNOWN);
+    for (
+      const [kind, version] of [
+        ["version", "2026.01.02.1"],
+        ["pull-check", "2026.01.02.1"],
+      ]
+    ) {
+      const l = lookup(body, "signed-out", kind, version);
+      assertEquals([l.outcome, l.error], ["denied", "denied"], kind);
+    }
+    assertEquals(
+      body.failures.filter((f) => f.error === "denied").length,
+      3,
     );
+    assertNoSecret(JSON.stringify(body), "the result");
   } finally {
     s.restore();
   }
 });
 
-Deno.test("a HOME of / hides no slash", async () => {
-  const s = setUp({}, { PATH: "/bin", HOME: "/" });
+Deno.test("AC5: a whoami that fails stops the signed-in half with its category", async () => {
+  const cases: Array<[SwampReply, "denied" | "other"]> = [
+    [{ code: -1, stdout: "", stderr: "", notFound: true }, "other"],
+    [NOT_SIGNED_IN, "denied"],
+    [WHOAMI_NOT_SIGNED_IN, "denied"],
+    [{ code: -1, stdout: ECHO, stderr: ECHO, timedOut: true }, "other"],
+    [{ code: 1, stdout: "", stderr: `500 ${ECHO}` }, "other"],
+    [{ code: 0, stdout: '{"authenticated": true}', stderr: "" }, "other"],
+    [{ code: 0, stdout: ECHO, stderr: "" }, "other"],
+    [{ code: 0, stdout: '{"username": ""}', stderr: "" }, "other"],
+  ];
+  for (const [reply, error] of cases) {
+    const s = setUp({ swamp: (a) => a[0] === "auth" ? reply : undefined });
+    try {
+      const body = await run({ extensions: "@example/widget" }, {});
+      assertEquals(body.signedIn, { available: false, error });
+      assertEquals(s.fx.swampCalls.length, 1);
+      assertEquals(
+        body.items[0].lookups.filter((l) => l.caller === "signed-in").length,
+        0,
+      );
+      assertEquals(body.items[0].versions[0].signedOut.readable, "yes");
+      assertNoSecret(JSON.stringify(body), error);
+    } finally {
+      s.restore();
+    }
+  }
+});
+
+Deno.test("AC5: the registry unreachable or rate-limiting stops the signed-out half", async () => {
+  for (
+    const [reply, error] of [
+      [{ error: "unreachable" }, "network"],
+      [{ status: 429, body: ECHO }, "other"],
+    ] as const
+  ) {
+    const s = setUp({ web: () => reply });
+    try {
+      const body = await run({ extensions: "@example/widget" }, {});
+      assertEquals(s.fx.webCalls.length, 1);
+      const out = body.items[0].lookups.filter((l) =>
+        l.caller === "signed-out"
+      );
+      assertEquals(out.length, 1);
+      assertEquals([out[0].outcome, out[0].error], ["error", error]);
+      for (const v of body.items[0].versions) {
+        assertEquals(v.signedOut, THREE_UNKNOWN);
+      }
+      assertEquals(body.items[0].versions[0].signedIn.pullable, "yes");
+    } finally {
+      s.restore();
+    }
+  }
+});
+
+Deno.test("a yank reason with failure words still reads as yanked, pullable no", async () => {
+  const s = setUp({
+    extensions: [{
+      name: "@example/widget",
+      versions: [
+        {
+          version: "2026.01.01.1",
+          yankReason: "fetch failed in CI (HTTP 503)",
+        },
+        { version: "2026.01.02.1" },
+      ],
+    }],
+  });
   try {
-    const body = await run({ extensions: "@example/widget@2026.01.03.1" }, {});
-    const l = body.items[0].lookups.find((x) =>
-      x.caller === "signed-out" && x.kind === "version"
-    )!;
-    assertEquals(l.hidden, []);
-    assertStringIncludes(l.body!, "@example/widget");
+    const body = await run({ extensions: "@example/widget@2026.01.01.1" }, {});
+    const v = body.items[0].versions[0];
+    assertEquals(v.yanked, "yes");
+    assertEquals(v.signedIn.pullable, "no");
+    assertEquals(v.signedOut.pullable, "no");
+    assertEquals(body.failures, []);
   } finally {
     s.restore();
   }
 });
+
+// swamp, the throwaway folder and the cap ---------------------------------------
 
 Deno.test("swamp gets only PATH, HOME, TMPDIR, the sign-in variables and telemetry off", async () => {
   const s = setUp({}, {
     PATH: "/bin",
     HOME: SAMPLE_HOME,
     TMPDIR: "/tmp/elsewhere",
-    SWAMP_API_KEY: "sk-made-up-0123456789",
+    SWAMP_API_KEY: KEY,
     SWAMP_API_KEY_FILE: "keys/swamp.key",
     SWAMP_CONFIG_DIR: "/opt/swamp-config",
     SWAMP_CLUB_URL: "https://club.example",
@@ -494,7 +1075,7 @@ Deno.test("swamp gets only PATH, HOME, TMPDIR, the sign-in variables and telemet
         PATH: "/bin",
         HOME: SAMPLE_HOME,
         TMPDIR: dir,
-        SWAMP_API_KEY: "sk-made-up-0123456789",
+        SWAMP_API_KEY: KEY,
         SWAMP_API_KEY_FILE: "/work/start/keys/swamp.key",
         SWAMP_CONFIG_DIR: "/opt/swamp-config",
         SWAMP_NO_TELEMETRY: "1",
@@ -518,7 +1099,6 @@ Deno.test("only the allowed swamp commands run, each pull into its own new folde
           "auth whoami",
           "extension search",
           "extension info",
-          "extension visibility",
           "extension pull",
         ].includes(cmd),
         cmd,
@@ -585,134 +1165,12 @@ Deno.test("more than 50 versions after expansion is refused before any version i
   }
 });
 
-Deno.test("a 200 without the field it should have is a failure, never a yes", async () => {
-  const s = setUp({
-    web: (u) =>
-      /@2026\.01\.03\.1(\/checksum)?$/.test(u)
-        ? { status: 200, body: '{"error":"x"}' }
-        : undefined,
-  });
-  try {
-    const body = await run({ extensions: "@example/widget@2026.01.03.1" }, {});
-    const v = body.items[0].versions[0];
-    assertEquals(v.signedOut.readable, "unknown");
-    assertEquals(v.signedOut.pullable, "unknown");
-    assertEquals(
-      body.failures.filter((f) => f.kind === "failed").length,
-      2,
-    );
-  } finally {
-    s.restore();
-  }
-});
-
-Deno.test("no swamp, or swamp too slow, stops the signed-in half with its kind", async () => {
-  const cases: Array<[SwampReply, string]> = [
-    [{ code: -1, stdout: "", stderr: "", notFound: true }, "no-swamp"],
-    [NOT_SIGNED_IN, "not-signed-in"],
-    [WHOAMI_NOT_SIGNED_IN, "not-signed-in"],
-  ];
-  for (const [reply, kind] of cases) {
-    const s = setUp({ swamp: () => reply });
-    try {
-      const body = await run({ extensions: "@example/widget" }, {});
-      assertEquals(body.signedIn.failure?.kind, kind);
-      assertEquals(s.fx.swampCalls.length, 1);
-    } finally {
-      s.restore();
-    }
-  }
-  const t = setUp({
-    swamp: (a) =>
-      a[1] === "info"
-        ? { code: -1, stdout: "", stderr: "", timedOut: true }
-        : undefined,
-  });
-  try {
-    const body = await run({ extensions: "@example/widget@2026.01.03.1" }, {});
-    const info = body.items[0].lookups.find((l) =>
-      l.caller === "signed-in" && l.kind === "info"
-    )!;
-    assertEquals(info.failure?.kind, "timeout");
-    assertEquals(body.items[0].versions[0].signedIn.readable, "unknown");
-    assertEquals(body.items[0].versions[0].signedIn.pullable, "yes");
-  } finally {
-    t.restore();
-  }
-});
-
-Deno.test("the registry unreachable or rate-limiting stops the signed-out half", async () => {
-  for (
-    const [reply, kind] of [
-      [{ error: "unreachable" }, "unreachable"],
-      [{ status: 429, body: "slow down" }, "rate-limited"],
-    ] as const
-  ) {
-    const s = setUp({ web: () => reply });
-    try {
-      const body = await run({ extensions: "@example/widget" }, {});
-      assertEquals(s.fx.webCalls.length, 1);
-      const out = body.items[0].lookups.filter((l) =>
-        l.caller === "signed-out"
-      );
-      assertEquals(out.length, 1);
-      assertEquals(out[0].failure?.kind, kind);
-      for (const v of body.items[0].versions) {
-        assertEquals(v.signedOut, {
-          listed: "unknown",
-          readable: "unknown",
-          pullable: "unknown",
-        });
-      }
-      assertEquals(body.items[0].versions[0].signedIn.pullable, "yes");
-    } finally {
-      s.restore();
-    }
-  }
-  const t = setUp({
-    web: (u) =>
-      u.endsWith("/checksum") ? { status: 503, body: "busy" } : undefined,
-  });
-  try {
-    const body = await run({ extensions: "@example/widget" }, {});
-    assertEquals(
-      body.failures.filter((f) => f.kind === "server-error").length,
-      3,
-    );
-  } finally {
-    t.restore();
-  }
-});
-
-Deno.test("an extension that doesn't exist answers no where it can", async () => {
-  const s = setUp();
-  try {
-    const body = await run({ extensions: "@example/nothing" }, {});
-    const item = body.items[0];
-    assertEquals(item.versions, []);
-    assertEquals(item.extension, {
-      signedIn: { listed: "no", readable: "no", visibility: "not-visible" },
-      signedOut: { listed: "no", readable: "no", private: "unknown" },
-    });
-    assertEquals(body.failures, []);
-  } finally {
-    s.restore();
-  }
-});
-
 Deno.test("the run method stores one result with the arguments, the time and the body", async () => {
   const s = setUp();
   try {
-    const writes: Array<{ spec: string; data: Record<string, unknown> }> = [];
-    await model.methods.run.execute({ extensions: "@example/widget" }, {
-      globalArgs: {},
-      writeResource: (spec, name, data) => {
-        writes.push({ spec, data });
-        return Promise.resolve({ name });
-      },
-    });
+    const { writes, logs } = await execute("@example/widget");
     assertEquals(writes.length, 1);
-    const r = writes[0].data as unknown as Result;
+    const r = writes[0] as unknown as Result;
     assertEquals(r.args, { extensions: "@example/widget" });
     assert(!Number.isNaN(Date.parse(r.ranAt)));
     assertEquals(r.registry, "https://swamp-club.com");
@@ -720,444 +1178,7 @@ Deno.test("the run method stores one result with the arguments, the time and the
     assertEquals(r.counts.versions, 3);
     assertEquals(r.counts.lookups, r.items[0].lookups.length);
     assertEquals(r.items[0].name, WIDGET.name);
-  } finally {
-    s.restore();
-  }
-});
-
-Deno.test("AC4: values after a JSON-escaped line break are hidden in stored replies", async () => {
-  const ghp = "ghp_" + "A".repeat(36);
-  const s = setUp({
-    extensions: [{
-      ...WIDGET,
-      description:
-        `Notes\n${ACCOUNT.username} wrote this\n${ghp}\n\tsample-mac`,
-    }],
-  });
-  try {
-    const body = await run({ extensions: "@example/widget@2026.01.03.1" }, {});
-    const stored = JSON.stringify(body);
-    for (const leak of [ACCOUNT.username, ghp, "sample-mac"]) {
-      assertEquals(stored.includes(leak), false, leak);
-    }
-    for (const l of body.items[0].lookups) {
-      if (l.httpStatus === 200) JSON.parse(l.body!);
-      if (l.exitCode === 0 && l.kind !== "pull-check") JSON.parse(l.stdout!);
-    }
-  } finally {
-    s.restore();
-  }
-});
-
-Deno.test("a yank reason with failure words still reads as yanked, pullable no", async () => {
-  const s = setUp({
-    extensions: [{
-      name: "@example/widget",
-      versions: [
-        {
-          version: "2026.01.01.1",
-          yankReason: "fetch failed in CI (HTTP 503)",
-        },
-        { version: "2026.01.02.1" },
-      ],
-    }],
-  });
-  try {
-    const body = await run({ extensions: "@example/widget@2026.01.01.1" }, {});
-    const v = body.items[0].versions[0];
-    assertEquals(v.yanked, "yes");
-    assertEquals(v.signedIn.pullable, "no");
-    assertEquals(v.signedOut.pullable, "no");
-    assertEquals(body.failures, []);
-  } finally {
-    s.restore();
-  }
-});
-
-Deno.test("an empty version page short of its total leaves listed unknown", async () => {
-  const s = setUp({
-    web: (url) =>
-      url.includes("/versions?")
-        ? {
-          status: 200,
-          body: JSON.stringify({
-            versions: [],
-            meta: { total: 3, page: 1, perPage: 100 },
-          }),
-        }
-        : undefined,
-  });
-  try {
-    const body = await run({ extensions: "@example/widget@2026.01.02.1" }, {});
-    assertEquals(body.items[0].versions[0].signedOut.listed, "unknown");
-  } finally {
-    s.restore();
-  }
-});
-
-Deno.test("a checksum that says yanked makes the version yanked, whatever the version read says", async () => {
-  const s = setUp({
-    web: (url) =>
-      url.endsWith("@2026.01.01.1")
-        ? {
-          status: 200,
-          body: JSON.stringify({
-            name: "@example/widget",
-            version: {
-              version: "2026.01.01.1",
-              yankedAt: null,
-              yankReason: null,
-            },
-          }),
-        }
-        : url.includes("/versions?")
-        ? {
-          status: 200,
-          body: JSON.stringify({
-            versions: [],
-            meta: { total: 0, page: 1, perPage: 100 },
-          }),
-        }
-        : undefined,
-  });
-  try {
-    const body = await run({ extensions: "@example/widget@2026.01.01.1" }, {});
-    const v = body.items[0].versions[0];
-    assertEquals(v.yanked, "yes");
-    assertEquals(v.yankReason, "Superseded by 2026.01.03.1");
-  } finally {
-    s.restore();
-  }
-});
-
-Deno.test("an error making the throwaway folder is thrown hidden", async () => {
-  const s = setUp();
-  io.makeTempDir = () =>
-    Promise.reject(new Error(`could not make a folder in ${SAMPLE_HOME}/tmp`));
-  try {
-    const e = await assertRejects(
-      () => run({ extensions: "@example/widget" }, {}),
-      Error,
-    );
-    assertEquals(e.message.includes(SAMPLE_HOME), false, e.message);
-  } finally {
-    s.restore();
-  }
-});
-
-Deno.test("AC4: a yank reason with a backslash before a value to hide is stored hidden", async () => {
-  const ghp = "ghp_" + "A".repeat(36);
-  const reasons = [
-    `Ask CORP\\${ACCOUNT.username}`,
-    "Ask \\other@example.org",
-    `Leaked \\${ghp}`,
-  ];
-  const s = setUp({
-    extensions: [{
-      name: "@example/widget",
-      versions: [
-        ...reasons.map((r, i) => ({
-          version: `2026.01.0${i + 1}.1`,
-          yankReason: r,
-        })),
-        { version: "2026.01.09.1" },
-      ],
-    }],
-  });
-  try {
-    const body = await run({ extensions: "@example/widget" }, {});
-    const stored = JSON.stringify(body);
-    for (const leak of [ACCOUNT.username, "other@example.org", ghp]) {
-      assertEquals(stored.includes(leak), false, leak);
-    }
-    assertEquals(
-      body.items[0].versions.filter((v) => v.yanked === "yes").length,
-      3,
-    );
-  } finally {
-    s.restore();
-  }
-});
-
-Deno.test("AC4: an email just after a \\u escape is hidden in stored replies", async () => {
-  const s = setUp({
-    extensions: [{
-      ...WIDGET,
-      description: "Contact:\u0001someone.else@example.org",
-    }],
-  });
-  try {
-    const body = await run({ extensions: "@example/widget@2026.01.03.1" }, {});
-    assertEquals(JSON.stringify(body).includes("someone.else"), false);
-  } finally {
-    s.restore();
-  }
-});
-
-Deno.test("a yank reason known only from swamp's pull is stored as text, not JSON", async () => {
-  const s = setUp({
-    extensions: [{
-      name: "@example/widget",
-      private: true,
-      versions: [
-        { version: "2026.01.01.1", yankReason: 'Use "v2"\nnow' },
-        { version: "2026.01.02.1" },
-      ],
-    }],
-  });
-  try {
-    const body = await run({ extensions: "@example/widget@2026.01.01.1" }, {});
-    const v = body.items[0].versions[0];
-    assertEquals(v.yanked, "yes");
-    assertEquals(v.yankReason, 'Use "v2"\nnow');
-  } finally {
-    s.restore();
-  }
-});
-
-Deno.test("AC4: a token after Bearer and a line break, and an email before a hyphen, are stored hidden", async () => {
-  const ghp = "ghp_" + "A".repeat(36);
-  const s = setUp({
-    extensions: [{
-      name: "@example/widget",
-      versions: [
-        {
-          version: "2026.01.01.1",
-          yankReason: `Leaked Authorization: Bearer\n${ghp}`,
-        },
-        {
-          version: "2026.01.02.1",
-          yankReason: "Ask other@example.org- thanks",
-        },
-        { version: "2026.01.03.1" },
-      ],
-    }],
-  });
-  try {
-    const body = await run({ extensions: "@example/widget" }, {});
-    const stored = JSON.stringify(body);
-    for (const leak of [ghp, "other@example.org"]) {
-      assertEquals(stored.includes(leak), false, leak);
-    }
-  } finally {
-    s.restore();
-  }
-});
-
-Deno.test("AC4: a typed name holding the account's name is kept as typed in every reply", async () => {
-  for (
-    const name of [
-      "@acme-labs/widget",
-      "@acme_labs/widget",
-      "@example/acme-tools",
-    ]
-  ) {
-    const s = setUp({
-      account: { ...ACCOUNT, username: "acme" },
-      extensions: [{ ...WIDGET, name }],
-    });
-    try {
-      const body = await run({ extensions: `${name}@2026.01.03.1` }, {});
-      const stored = JSON.stringify(body);
-      assertEquals(
-        /\(hidden: account\)[-_]|[-_]\(hidden: account\)/.test(stored),
-        false,
-        name,
-      );
-      assertStringIncludes(body.items[0].lookups[1].stdout ?? "", name);
-    } finally {
-      s.restore();
-    }
-  }
-});
-
-Deno.test("AC4: a Bearer token followed by a URL escape or an @ is stored hidden", async () => {
-  const s = setUp({
-    extensions: [{
-      name: "@example/widget",
-      versions: [
-        {
-          version: "2026.01.01.1",
-          yankReason:
-            "Bearer abcdefghijklmnopqrst%3D%3D and Bearer qrstuvwxyzabcdefghij@registry",
-        },
-        { version: "2026.01.02.1" },
-      ],
-    }],
-  });
-  try {
-    const body = await run({ extensions: "@example/widget" }, {});
-    const stored = JSON.stringify(body);
-    for (const leak of ["abcdefghijklmnopqrst", "qrstuvwxyzabcdefghij"]) {
-      assertEquals(stored.includes(leak), false, leak);
-    }
-  } finally {
-    s.restore();
-  }
-});
-
-Deno.test("AC4: a typed name that looks like a token or a home folder is kept as typed in replies", async () => {
-  for (const name of ["@swamp_community/widget", "@example/home/widget"]) {
-    const s = setUp({ extensions: [{ ...WIDGET, name }] });
-    try {
-      const body = await run({ extensions: `${name}@2026.01.03.1` }, {});
-      for (const l of body.items[0].lookups) {
-        for (const t of [l.stdout, l.stderr, l.body]) {
-          if (t) {
-            assertEquals(
-              /\(hidden: (secret|home-folder)\)/.test(t),
-              false,
-              `${name}: ${l.asked}`,
-            );
-          }
-        }
-      }
-      assertStringIncludes(body.items[0].lookups[1].stdout ?? "", name);
-    } finally {
-      s.restore();
-    }
-  }
-});
-
-Deno.test("AC2: a typed name is kept as typed in replies that name it with a full stop or a version", async () => {
-  const name = "@example/home/widget";
-  for (
-    const opts of [
-      { extensions: [] },
-      { extensions: [{ ...WIDGET, name }] },
-    ]
-  ) {
-    const s = setUp(opts);
-    try {
-      const body = await run({ extensions: `${name}@2026.09.09.1` }, {});
-      for (const l of body.items[0].lookups) {
-        for (const t of [l.stdout, l.stderr, l.body]) {
-          if (t) {
-            assertEquals(
-              /\(hidden: (home-folder|secret|account)\)/.test(t),
-              false,
-              `${l.asked}: ${t}`,
-            );
-          }
-        }
-      }
-    } finally {
-      s.restore();
-    }
-  }
-});
-
-Deno.test("AC4: a home folder with any letters, and an account name made of typed words, are stored hidden", async () => {
-  const homes = ["éric", "ann@corp.example.com", "%61nn"].map((u) =>
-    ["", "home", u].join("/")
-  );
-  const reasons = [
-    ...homes.map((h) => `Built in ${h}/dev`),
-    `Yanked by ${ACCOUNT.name}`,
-    `Yanked by ${ACCOUNT.username}`,
-  ];
-  const s = setUp({
-    extensions: [{
-      name: "@sample/user",
-      versions: [
-        ...reasons.map((r, i) => ({
-          version: `2026.01.0${i + 1}.1`,
-          yankReason: r,
-        })),
-        { version: "2026.01.09.1" },
-      ],
-    }],
-  });
-  try {
-    const body = await run({ extensions: "@sample/user" }, {});
-    const stored = JSON.stringify(body);
-    for (
-      const leak of [
-        "éric",
-        "corp.example.com",
-        "%61nn",
-        ACCOUNT.name,
-        ACCOUNT.username,
-      ]
-    ) {
-      assertEquals(stored.includes(leak), false, leak);
-    }
-    assertEquals(
-      body.items[0].versions.filter((v) => v.yanked === "yes").length,
-      reasons.length,
-    );
-    assertEquals(body.items[0].name, "@sample/user");
-  } finally {
-    s.restore();
-  }
-});
-
-Deno.test("AC2: a typed name in a link or an address is kept as typed in replies", async () => {
-  const name = "@example/home/widget";
-  const reasons = [
-    `see [${name}](https://example.com/x) instead`,
-    `https://swamp-club.com/extensions/${name}#readme`,
-    `${name}?tab=files`,
-  ];
-  const s = setUp({
-    extensions: [{
-      name,
-      versions: [
-        ...reasons.map((r, i) => ({
-          version: `2026.01.0${i + 1}.1`,
-          yankReason: r,
-        })),
-        { version: "2026.01.09.1" },
-      ],
-    }],
-  });
-  try {
-    const body = await run({ extensions: name }, {});
-    const got = body.items[0].versions.map((v) => v.yankReason).filter(Boolean);
-    assertEquals(got.sort(), [...reasons].sort());
-    for (const l of body.items[0].lookups) {
-      for (const t of [l.stdout, l.stderr, l.body]) {
-        if (t) {
-          assertEquals(
-            /\(hidden: (home-folder|secret|account)\)/.test(t),
-            false,
-            `${l.asked}: ${t}`,
-          );
-        }
-      }
-    }
-  } finally {
-    s.restore();
-  }
-});
-
-Deno.test("AC4: a typed name that starts a longer name hides the account and host in the rest", async () => {
-  const s = setUp({
-    extensions: [
-      {
-        name: "@example/sample",
-        versions: [
-          {
-            version: "2026.01.01.1",
-            yankReason: `Moved to @example/${ACCOUNT.username}`,
-          },
-          { version: "2026.01.09.1" },
-        ],
-      },
-      {
-        name: `@example/${ACCOUNT.username}-tools`,
-        versions: [{ version: "2026.01.09.1" }],
-      },
-      { name: "@example/sample-mac", versions: [{ version: "2026.01.09.1" }] },
-    ],
-  });
-  try {
-    const body = await run({ extensions: "@example/sample" }, {});
-    const stored = JSON.stringify(body);
-    for (const leak of [ACCOUNT.username, "sample-mac"]) {
-      assertEquals(stored.includes(leak), false, leak);
-    }
-    assertEquals(body.items[0].name, "@example/sample");
+    assertEquals(logs.length, 1);
   } finally {
     s.restore();
   }
