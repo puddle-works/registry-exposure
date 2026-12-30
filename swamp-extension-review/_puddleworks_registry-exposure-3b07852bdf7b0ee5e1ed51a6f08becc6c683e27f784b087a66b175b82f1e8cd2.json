@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/registry-exposure",
+  "version": "2026.12.30.1",
+  "reviewedAt": "2026-12-30T16:01:39Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "No credential is read, stored or logged. swamp's sign-in variables go only to the swamp processes; signed-out requests carry only an accept header. 20,000 fuzzed runs and two real workflow runs put no reply, error or environment text in results, logs or thrown messages. The README now says swamp itself records the signed-in username in its own run records; confirmed in the scratch repo's data folder."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "One info line of counts and one warning per failed lookup, with placeholders, made after the guard; plus one fixed warning for a throwaway folder left behind. All three seen in a real run. Minor: no line on entry."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Every thrown message is fixed text, a position or a count, and nothing is written before the whole result is checked. Failure kinds map to the five agreed categories; a yanked 410 is read before failure words."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "Read every test body in extensions/models; 71 passed, one of them live. In a scratch copy, five deliberate breaks (both short-list markings, the other-name row, the version pattern, the leftover warning) each made a test fail."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Each run writes one new version of one result, at the end only. A repeat run adds 1 to the pull count of each pullable version, as agreed (793-1 A) and stated in the README."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Truncation honesty: round 10's issue is fixed; a search or list that ends at the page cap or on an empty page short of its total is stored as error, other, and is in failures. Live, a page past the end answers 200 and empty. Not blocking, fixture only: a 404 or yanked 410 on a later list page is stored as not found or yanked, not as a failure, and after the 404 versions already seen read listed no; list rows with no version text also give listed no."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "The throwaway folder is removed in a finally and timers are cleared; none was left after a real run. With a folder that could not be deleted, a real run logged the fixed warning with no path and still stored its result."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "Searched the whole commit: test values are made up, with no real home path, host or account name. The only addresses are loopback, in spec links and a test. The README and ADR 0004 match the new behaviour."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "MECHANICAL checks pass: strict objects with fixed lists, and the fields written match ResultSchema one to one; every fuzzed result that was stored passed the schema and the guard."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "The one resource, result, has lifetime infinite and garbageCollection 20."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "A read-only probe with one run method; it manages no resource."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "na",
+      "note": "No mutating method. The input and the 50-version cap are checked before any version is read or pulled."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "One method writes one instance, result, of one spec, so nothing can collide."
+    },
+    {
+      "id": "data-access",
+      "verdict": "na",
+      "note": "The method reads no stored data."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "na",
+      "note": "Not published yet, so there is no earlier version to upgrade from."
+    }
+  ]
+}

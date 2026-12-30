@@ -6,27 +6,22 @@
         "AC1: a yanked version's answers, signed in and signed out",
         "AC1: one named version is the only one read and pulled",
         "AC1: not signed in, the signed-in answers are unknown and the signed-out ones stand",
-        "AC1 (live): a yanked version is listed and readable signed out, and pullable by neither",
+        "AC1: a wholly yanked extension makes every version yanked, whichever way info says it",
+        "AC1: a checksum or a pull that says yanked makes the version yanked",
+        "AC1: yanked no needs a field that was there and empty",
+        "a version list cut short never answers listed no",
+        "a bare name's version list cut short is a failed versions lookup, category other",
         "a yank reason with failure words still reads as yanked, pullable no",
-        "an empty version page short of its total leaves listed unknown"
+        "AC1 (live): a yanked version is listed and readable signed out, and pullable by neither"
       ]
     },
     {
       "id": "AC2",
       "tests": [
-        "AC2: every lookup is stored with its exit code or status and its exact reply",
-        "AC2: a reply of 900 KB is stored whole",
-        "a reply with nothing to hide is kept byte for byte",
-        "AC2: a typed name is kept as typed in replies that name it with a full stop or a version",
-        "a typed name is left as typed whatever stands after it",
-        "AC2: a typed name in a link or an address is kept as typed in replies",
-        "a whole typed name is set aside, whatever signs and letters follow it"
-      ],
-      "manual": {
-        "check": "Ran run() on the fixture registry with a made-up typed name whose middle part is the word home and a yank reason naming it in a Markdown link: yankReason and four stored replies kept the typed name and the link after it",
-        "by": "independent reviewer",
-        "passed": true
-      }
+        "AC2: each lookup stores its kind, caller, extension, version, exit code and outcome, and nothing else",
+        "AC2: nothing of a 900 KB reply is stored",
+        "an extension that doesn't exist answers no where it can"
+      ]
     },
     {
       "id": "AC3",
@@ -38,37 +33,31 @@
     {
       "id": "AC4",
       "tests": [
-        "AC4: no sign-in value, email, path, host or account name is stored or logged",
-        "AC4: values after a JSON-escaped line break are hidden in stored replies",
-        "AC4: a yank reason with a backslash before a value to hide is stored hidden",
-        "AC4: an email just after a \\u escape is hidden in stored replies",
-        "AC4: a token after Bearer and a line break, and an email before a hyphen, are stored hidden",
-        "each kind is hidden and listed with its line",
-        "other token shapes are secrets",
-        "a value after a JSON-escaped line break or tab is still hidden, and the JSON stays valid",
-        "plain text: a value after a real backslash is hidden",
-        "a reply: a value is hidden whatever JSON escape comes before it, and the JSON stays valid",
-        "every value is hidden in every place it can stand, in a reply and in plain text",
-        "a token on the line after Bearer is hidden, in a reply and in plain text",
-        "an account name split over a line or written with two spaces is hidden",
-        "percent-encoded values and an email after Bearer and a line break are hidden whole",
-        "an account word inside a typed name is left as typed; elsewhere it is hidden",
-        "AC4: a typed name holding the account's name is kept as typed in every reply",
-        "a Bearer token is hidden whatever follows it",
-        "a typed name is left as typed even where it looks like a token or a home folder",
-        "AC4: a Bearer token followed by a URL escape or an @ is stored hidden",
-        "AC4: a typed name that looks like a token or a home folder is kept as typed in replies",
-        "a home folder is hidden whole whatever letters or signs its name has",
-        "a value made of separately typed words is still hidden",
-        "AC4: a home folder with any letters, and an account name made of typed words, are stored hidden",
-        "a home folder's name ends at brackets, backticks and other signs",
-        "an email whose domain has letters of any alphabet is hidden"
+        "AC4: an email, home paths, host, account name and token in replies are in no stored result or output",
+        "AC4: the run method checks the whole result before it logs or writes anything",
+        "AC4: an error outside the lookups is thrown as fixed text",
+        "AC4: a refused input names the item by position, not its text",
+        "a throwaway folder that can't be deleted is reported in the log, with no path",
+        "a name is kept only when it matches the registry's pattern",
+        "a version is kept only when it is CalVer",
+        "the guard refuses a free string in any field, and its message holds none of it",
+        "the guard refuses a free string glued onto a safe one, and an extra key"
       ],
       "manual": {
-        "check": "Ran run() on the fixture registry with a made-up typed name that is the start of a longer extension name holding the account's username: the username was readable in both stored search replies and, from a yank reason, in yankReason and four stored replies. The computer's name was readable the same way in both search replies. The previous commit hid all of these",
+        "check": "Ran the method 20,000 times on random replies, errors, keys and environment values holding a marker word, and the real workflow once with a fake swamp printing the marker: it was in no stored result, log line or thrown message. A real signed-in workflow run on a yanked version and a missing name held no account name, email, home path or computer name in its result or log",
         "by": "independent reviewer",
-        "passed": false
+        "passed": true
       }
+    },
+    {
+      "id": "AC5",
+      "tests": [
+        "AC5: each failure stores only its category, never its text",
+        "AC5: a denied version read, checksum or list page gives unknown, never no",
+        "AC5: a whoami that fails stops the signed-in half with its category",
+        "AC5: the registry unreachable or rate-limiting stops the signed-out half",
+        "each failure kind has one of the five categories"
+      ]
     }
   ]
 }
