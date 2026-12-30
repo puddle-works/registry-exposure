@@ -16,7 +16,8 @@
     "output": "One dated result stored per run. For each extension: every lookup made, with the caller (signed in or signed out), what was asked, the exit code or HTTP status and the reply as the registry gave it, with only secrets, the download link's signature, email addresses, home-folder paths, this computer's name, the signed-in account's own names and author names replaced by a marked placeholder, each replacement listed by where it was. Then one line per version: whether it is yanked, and for each kind of caller whether it is listed, readable and pullable (yes, no, or unknown where no lookup for that caller answers it), with the version's yank reason when there is one. Counts of extensions, versions and lookups, and any lookup that failed for a reason other than the answer itself (swamp not signed in, the registry unreachable, a time-out).",
     "outOfScope": [
       "Yanking, publishing or changing visibility",
-      "Installing anything into a real swamp repo; pull checks use a throwaway folder"
+      "Installing anything into a real swamp repo; pull checks use a throwaway folder",
+      "Storing any reply, error message or command output as text, whole or in part; the raw reply is held in memory only for the run and discarded"
     ],
     "settings": [],
     "recordedBy": "Owner",
@@ -27,7 +28,7 @@
   },
   "source": {
     "url": "http://127.0.0.1:3002/requests/26abf660-efbd-41ad-b405-450e31fa6643",
-    "version": 1,
-    "specHash": "ef070f88b117c1d225bf1b29d048a430e4cf90df1c8bc8697ff279ac75b1bac0"
+    "version": 2,
+    "specHash": "941e7ba2d8194b298a85ad52f57ee1804e48e7526207d6118369eab693fba692"
   }
 }

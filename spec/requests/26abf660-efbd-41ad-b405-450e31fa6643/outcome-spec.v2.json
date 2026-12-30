@@ -1,0 +1,105 @@
+{
+  "format": "puddleworks.dev/outcome-spec/v1",
+  "request": {
+    "id": "26abf660-efbd-41ad-b405-450e31fa6643",
+    "title": "Probe registry replies and exposure",
+    "initialDescription": "(on the request's page)",
+    "currentProcess": "(on the request's page)",
+    "url": "http://127.0.0.1:3002/requests/26abf660-efbd-41ad-b405-450e31fa6643"
+  },
+  "specification": {
+    "version": 2,
+    "kind": "app",
+    "problemStatement": "After a yank, a visibility change or a new public release, agents check by hand what the registry still lists, shows or lets someone pull, signed in and signed out, and keep the replies in loose files.",
+    "desiredOutcome": "A read-only swamp behavior, @puddleworks/registry-exposure, that for a list of extensions runs registry lookups signed in and signed out, stores for each lookup only fields known to be safe (names, versions, exit codes and outcomes from a fixed list, never reply text), and reports for each version whether it can still be listed, read or pulled by each kind of caller, so withdrawn, yanked or newly public versions are easy to check.",
+    "scope": {
+      "in": [
+        "A list of extension names, with optional versions",
+        "Search, info, version listing and a pull check for each, both signed in and signed out",
+        "For each lookup, a stored record of fields known to be safe only: the lookup kind, the caller kind (signed in or signed out), the extension name and version asked about, the exit code, and an outcome from a fixed list (found, not found, denied, yanked, deprecated, error)",
+        "From each reply, only these fields are kept: extension names and versions found, and for each version whether it is listed, yanked or deprecated, whether info returned it, and whether the pull succeeded; an extension or version name is kept only if it matches the registry naming pattern (@collective/name and CalVer), otherwise it is recorded as \"(other name)\"",
+        "When a lookup fails, its error is recorded only as one category from a fixed list (not found, denied, network, timeout, other), never as text",
+        "A per-version summary of listed, readable and pullable for each kind of caller",
+        "A dated result in swamp data"
+      ],
+      "out": [
+        "Yanking, publishing or changing visibility",
+        "Installing anything into a real swamp repo; pull checks use a throwaway folder",
+        "Storing any reply, error message or command output as text, whole or in part; the raw reply is held in memory only for the run and discarded"
+      ]
+    },
+    "constraints": [
+      "Read-only: changes nothing outside its own throwaway folder and stored results",
+      "The signed-in identity is passed only to the swamp process and never shown or stored",
+      "Nothing stored or shown is free text from a reply: every stored value is a name matching the registry pattern, a version, a number, a yes or no, or a value from a fixed list",
+      "Answered without calling any model",
+      "The package's README explains in plain language what it is for and how to use it, and significant decisions are recorded as ADRs in docs/adr/NNNN-title.md with Status, Context, Decision and Consequences"
+    ],
+    "assumptions": [
+      "Owner choice: the owner agreed this batch themself in the Capture lane at 14:17Z on 29 Dec (\"Agree batch A\"); the lane wrote this spec from the draft's own text"
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "AC1",
+        "text": "For a fixture list with one yanked version, the summary shows whether that version is still listed and pullable signed in and signed out"
+      },
+      {
+        "id": "AC2",
+        "text": "Each lookup stores its kind, caller kind, extension, version, exit code and outcome, and nothing else from the reply"
+      },
+      {
+        "id": "AC3",
+        "text": "A signed-out run needs no credential"
+      },
+      {
+        "id": "AC4",
+        "text": "A test feeds replies and errors holding an email, a home-folder path, a host name, an account name and a token, and none of them appears in any stored result or output; a name that does not match the registry pattern is stored as \"(other name)\""
+      },
+      {
+        "id": "AC5",
+        "text": "A failed lookup stores only its error category from the fixed list, never the error text"
+      }
+    ],
+    "recipe": {
+      "examples": [],
+      "pieces": [],
+      "whenEmpty": "",
+      "candidateExtensions": []
+    },
+    "effects": {
+      "kind": "read",
+      "changes": []
+    },
+    "risk": "low",
+    "complexity": "small",
+    "security": [
+      "Reads with the existing sign-in only; never writes to the registry"
+    ],
+    "approvers": [
+      "Nobody else for the spec. Building needs the portfolio manager's admission, and any publish goes through the portfolio manager under the owner's rules."
+    ],
+    "environment": "An orb or the owner's Mac with swamp; signed in for the signed-in half",
+    "operationalExpectations": [
+      "Run on demand; nothing is scheduled",
+      "The owner looks after it"
+    ],
+    "changeSummary": "Stored reply text could not be hidden reliably (code check rounds 6 to 9 each found a new case, three of them leaks made by the previous fix); store only fields known to be safe and never reply text."
+  },
+  "agreement": {
+    "agreedBy": {
+      "name": "Owner",
+      "email": ""
+    },
+    "agreedAt": "2026-12-30T06:54:23.882Z",
+    "specHash": "941e7ba2d8194b298a85ad52f57ee1804e48e7526207d6118369eab693fba692"
+  },
+  "participants": [
+    {
+      "role": "outcome_owner",
+      "name": "Owner",
+      "email": ""
+    }
+  ],
+  "openQuestions": [],
+  "exportedAt": "2026-12-30T06:55:37.450Z"
+}
