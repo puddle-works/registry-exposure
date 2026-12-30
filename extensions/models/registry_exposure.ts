@@ -307,7 +307,11 @@ function outcomeOf(
   }
 }
 
-async function probe(args: RunArgs) {
+/** The fixed warning for a throwaway folder that could not be deleted. */
+export const LEFTOVER_WARNING =
+  "the throwaway folder could not be deleted; it is left in the system's temporary folder, named registry-exposure- and some letters";
+
+async function probe(args: RunArgs, warn?: (message: string) => void) {
   const wanted = parseExtensions(args.extensions);
   const env = io.env();
   const dir = await io.makeTempDir();
@@ -395,12 +399,23 @@ async function probe(args: RunArgs) {
     };
 
     const paged = async (
+      s: State,
       ask: (page: number) => Promise<Reading | null>,
       key: "extensions" | "versions",
       name: string | null,
     ): Promise<Paged | null> => {
       const rows: unknown[] = [];
       const cut = { complete: false, absent: false, yanked: false };
+      // A list that stops short of its total with no failed page: the last
+      // page's lookup is a failure (category other), so it is in failures.
+      const stoppedShort = (): Paged => {
+        const last = s.lookups.at(-1);
+        if (last) {
+          last.outcome = "error";
+          last.error = "other";
+        }
+        return { ...cut, rows };
+      };
       for (let page = 1; page <= MAX_PAGES; page++) {
         const r = await ask(page);
         if (!r || r.state === "failure") {
@@ -419,9 +434,9 @@ async function probe(args: RunArgs) {
           return { complete: true, absent: false, yanked: false, rows };
         }
         // An empty page short of its total: the rest can't be read.
-        if (r.json[key].length === 0) return { ...cut, rows };
+        if (r.json[key].length === 0) return stoppedShort();
       }
-      return { ...cut, rows };
+      return stoppedShort();
     };
 
     const states: State[] = wanted.map((w) => ({
@@ -443,6 +458,7 @@ async function probe(args: RunArgs) {
     for (const s of states) {
       const { name, shortName, collective } = s.wanted;
       s.inSearch = await paged(
+        s,
         (p) =>
           swamp(s, "search", null, commands.search(shortName, collective, p)),
         "extensions",
@@ -450,12 +466,14 @@ async function probe(args: RunArgs) {
       );
       s.inInfo = await swamp(s, "info", null, commands.info(name));
       s.outSearch = await paged(
+        s,
         (p) => web(s, "search", null, urls.search(shortName, collective, p)),
         "extensions",
         name,
       );
       s.outInfo = await web(s, "info", null, urls.extension(name));
       s.outVersions = await paged(
+        s,
         (p) => web(s, "versions", null, urls.versions(name, p)),
         "versions",
         null,
@@ -516,7 +534,9 @@ async function probe(args: RunArgs) {
 
     return { states, signedIn: { available, error: inError } };
   } finally {
-    await Deno.remove(dir, { recursive: true }).catch(() => {});
+    await Deno.remove(dir, { recursive: true }).catch(() =>
+      warn?.(LEFTOVER_WARNING)
+    );
   }
 }
 
@@ -658,10 +678,11 @@ function summaryLines(items: Item[]): string[] {
 export async function run(
   args: RunArgs,
   _settings: GlobalArgs,
+  warn?: (message: string) => void,
 ): Promise<Body> {
   let probed;
   try {
-    probed = await probe(args);
+    probed = await probe(args, warn);
   } catch (e) {
     if (e instanceof InputError) throw e;
     throw new Error(
@@ -752,7 +773,11 @@ export const model = {
         "and pull checks use a throwaway folder that is always deleted.",
       arguments: RunArgsSchema,
       execute: async (args: RunArgs, context: MethodContext) => {
-        const body = await behaviour.run(args, context.globalArgs);
+        const body = await behaviour.run(
+          args,
+          context.globalArgs,
+          (message) => context.logger?.warn(message, {}),
+        );
         const result: Result = {
           args,
           ranAt: new Date().toISOString(),

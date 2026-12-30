@@ -131,13 +131,21 @@ is yanked if it was yanked itself or its whole extension was.
 - It never yanks, unyanks, deprecates, publishes, pushes or changes visibility.
 - It never installs anything into a real swamp repo: each pull goes into a
   folder holding only a `.swamp.yaml`, inside a temporary folder that is deleted
-  after every run, whatever happens. It never runs `swamp repo init`, so your
-  list of workspaces is not touched.
+  after every run, whatever happens. If the throwaway folder can't be deleted,
+  the run's log says so in a warning with no path in it, and the folder is left
+  in the system's temporary folder, named `registry-exposure-` and some letters,
+  for you to delete. It never runs `swamp repo init`, so your list of workspaces
+  is not touched.
 - It never sends a credential to the registry's web API, never asks for a
   download, and never calls a model.
 - It never shows or stores any text from a reply or an error: not the sign-in,
   an email address, a home-folder path, this computer's name, the signed-in
   account's names, or anything else the registry or swamp said.
+
+One thing it can't change: swamp itself records the signed-in username in its
+own run records (who started the run, in the run's record, its method report and
+the stored result's metadata). Keep that in mind before you share this repo's
+`.swamp` data folder.
 
 ## For the builder
 

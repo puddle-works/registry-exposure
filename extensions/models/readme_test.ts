@@ -41,6 +41,8 @@ Deno.test("the README names both limits and what a refused run stores", () => {
       "At most **50 versions**",
       "counted after a bare name is expanded",
       "A refused run stores nothing",
+      "swamp itself records the signed-in username in its own run records",
+      "If the throwaway folder can't be deleted, the run's log says so",
     ]
   ) {
     assertEquals(FLAT.includes(text), true, text);

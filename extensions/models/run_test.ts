@@ -450,6 +450,79 @@ Deno.test("an empty version page short of its total leaves listed unknown", asyn
   }
 });
 
+Deno.test("a bare name's version list cut short is a failed versions lookup, category other", async () => {
+  const many = Array.from({ length: 7 }, (_, i) => ({
+    version: `2026.01.0${i + 1}.1`,
+  }));
+  // More pages than are read (7 at 1 a page, 5 read).
+  const s = setUp({
+    extensions: [{ name: "@example/widget", versions: many }],
+    perPage: 1,
+  });
+  try {
+    const body = await run({ extensions: "@example/widget" }, {});
+    const lists = body.items[0].lookups.filter((l) => l.kind === "versions");
+    assertEquals(lists.length, 5);
+    assertEquals(lists.at(-1)!.outcome, "error");
+    assertEquals(lists.at(-1)!.error, "other");
+    assertEquals(
+      lists.slice(0, -1).every((l) => l.outcome === "found" && !l.error),
+      true,
+    );
+    assertEquals(body.failures, [{
+      extension: "@example/widget",
+      caller: "signed-out",
+      lookup: "versions",
+      version: null,
+      error: "other",
+    }]);
+    assertEquals(body.counts.failedLookups, 1);
+  } finally {
+    s.restore();
+  }
+  // An empty page before the total.
+  const t = setUp({
+    extensions: [{ name: "@example/widget", versions: many }],
+    web: (url) =>
+      url.includes("/versions?") && url.includes("page=2")
+        ? {
+          status: 200,
+          body: JSON.stringify({
+            versions: [],
+            meta: { total: 7, page: 2, perPage: 100 },
+          }),
+        }
+        : undefined,
+    perPage: 1,
+  });
+  try {
+    const body = await run({ extensions: "@example/widget" }, {});
+    const lists = body.items[0].lookups.filter((l) => l.kind === "versions");
+    assertEquals(lists.length, 2);
+    assertEquals(lists[1].outcome, "error");
+    assertEquals(lists[1].error, "other");
+    assertEquals(
+      body.failures.map((f) => [f.caller, f.lookup, f.error]),
+      [["signed-out", "versions", "other"]],
+    );
+  } finally {
+    t.restore();
+  }
+});
+
+Deno.test("a whole version list has no failed lookup", async () => {
+  const s = setUp({ perPage: 1 });
+  try {
+    const body = await run({ extensions: "@example/widget" }, {});
+    const lists = body.items[0].lookups.filter((l) => l.kind === "versions");
+    assert(lists.length >= 1);
+    assertEquals(lists.every((l) => l.outcome === "found" && !l.error), true);
+    assertEquals(body.failures, []);
+  } finally {
+    s.restore();
+  }
+});
+
 // AC2 -----------------------------------------------------------------------
 
 const LOOKUP_KEYS = [
@@ -1140,6 +1213,40 @@ Deno.test("the throwaway folder is gone after a run that succeeds, throws or is 
     } finally {
       s.restore();
     }
+  }
+});
+
+Deno.test("a throwaway folder that can't be deleted is reported in the log, with no path", async () => {
+  const s = setUp();
+  const realRemove = Deno.remove;
+  const removeStub = stub(
+    Deno,
+    "remove",
+    () => Promise.reject(new Error(`busy ${SAMPLE_HOME}`)),
+  );
+  try {
+    const { writes, logs } = await execute("@example/widget");
+    assertEquals(writes.length, 1);
+    assertEquals(
+      logs.filter((l) => l.includes("throwaway folder could not be deleted"))
+        .length,
+      1,
+    );
+    for (const l of logs) assertNoSecret(l, "a log line");
+  } finally {
+    removeStub.restore();
+    s.restore();
+    for (const d of s.temps) await realRemove(d, { recursive: true });
+  }
+});
+
+Deno.test("a throwaway folder that is deleted adds no warning", async () => {
+  const s = setUp();
+  try {
+    const { logs } = await execute("@example/widget");
+    assertEquals(logs.some((l) => l.includes("throwaway folder")), false);
+  } finally {
+    s.restore();
   }
 });
 

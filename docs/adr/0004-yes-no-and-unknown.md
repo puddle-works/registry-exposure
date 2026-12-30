@@ -29,6 +29,10 @@ latest.
   a `no`. Not signed in, no swamp, or a whoami that fails stops the signed-in
   half; the registry unreachable on the first request, or asking for fewer
   requests, stops the signed-out half. Lookups not made are not stored.
+- A search or a version list that stops short of its own total with no page
+  failing (five pages read, or an empty page before the end) is a failure too:
+  its last page's lookup is stored as outcome `error`, category `other`, so it
+  is in `failures` and a version it missed can't look as if it was never there.
 - Yanked and deprecated, for the extension and each version: any source that
   says yes wins; `no` needs a source where the field was there and empty;
   otherwise `unknown` (a missing field is never `no`). The extension's own

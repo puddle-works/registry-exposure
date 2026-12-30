@@ -6,7 +6,7 @@
  * @module
  */
 import { assertEquals } from "jsr:@std/assert@1.0.19";
-import { assertSpyCallArgs, stub } from "jsr:@std/testing@1.0.21/mock";
+import { stub } from "jsr:@std/testing@1.0.21/mock";
 import {
   behaviour,
   type GlobalArgs,
@@ -79,7 +79,9 @@ Deno.test("run writes one result resource with the arguments it ran with", async
     },
   });
   assertEquals(out.dataHandles.length, 1);
-  assertSpyCallArgs(runStub, 0, [args, SETTINGS]);
+  // The arguments and settings, and a way to log a fixed warning.
+  assertEquals(runStub.calls[0].args.slice(0, 2), [args, SETTINGS]);
+  assertEquals(typeof runStub.calls[0].args[2], "function");
   assertEquals(writes.length, 1);
   assertEquals(writes[0].specName, "result");
   assertEquals(writes[0].data.args, args);
